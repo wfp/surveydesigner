@@ -220,6 +220,11 @@ class RootQuestion(BaseWFPModelMixin, QuestionFieldsMixin):
             if self.choices_file and self.choices_file.csv_file:
                 filename = os.path.basename(self.choices_file.csv_file.name)
                 return f"{self.type} {filename}"
+        elif self.type == QuestionType.AGGREGATE:
+            # Aggregate is Survey Designer's name for a calculated field. It
+            # is not an XLSForm/pyxform question type, so emit the equivalent
+            # calculate type while keeping the calculation column unchanged.
+            return QuestionType.CALCULATE
         return self.type
 
     def duplicate(self):
@@ -368,6 +373,11 @@ class SubQuestion(BaseWFPModelMixin, QuestionFieldsMixin):
             ):
                 filename = os.path.basename(self.choices.csv_file.name)
                 return f"{self.type} {filename}"
+        elif self.type == QuestionType.AGGREGATE:
+            # Aggregate is Survey Designer's name for a calculated field. It
+            # is not an XLSForm/pyxform question type, so emit the equivalent
+            # calculate type while keeping the calculation column unchanged.
+            return QuestionType.CALCULATE
         return self.type
 
 

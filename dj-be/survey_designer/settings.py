@@ -316,6 +316,7 @@ REST_FRAMEWORK = {
         "rest_framework.authentication.TokenAuthentication",
         # "oidc_auth.authentication.BearerTokenAuthentication",
     ),
+    "DEFAULT_CONTENT_NEGOTIATION_CLASS": "core.negotiation.SuperuserBrowsableAPINegotiation",
     # "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.LimitOffsetPagination",
     # "PAGE_SIZE": 50,
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
