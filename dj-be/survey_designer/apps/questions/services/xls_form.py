@@ -16,7 +16,6 @@ from modules.models import (
 )
 from openpyxl import Workbook
 from openpyxl.styles import Font
-from openpyxl.writer.excel import save_virtual_workbook
 from questions.const import QuestionType
 from questions.models import (
     BaseQuestion,
@@ -31,6 +30,10 @@ from questions.models import (
     SubQuestionTranslation,
 )
 from survey_designer import ___version___ as SURVEY_DESIGNER_VERSION
+
+from .expression_validation import QUESTION_EXPRESSION_FIELDS
+from .form_validation import ExternalChoiceFileSource, PulldataFileSource
+from .workbook import save_virtual_workbook
 
 
 class XLSForm:
@@ -61,6 +64,7 @@ class XLSForm:
         "sd_metadata_export_id",
         "sd_metadata_exported_at",
         "sd_metadata_generator_version",
+        "sd_metadata_survey_type",
     )
     ENGLISH_LANGUAGES = {
         "en": "English",
@@ -81,9 +85,11 @@ class XLSForm:
         languages=None,
         indicators=None,
         protected=False,
+        survey_type_name=None,
     ):
         self.name = name
         self.protected = protected
+        self.survey_type_name = survey_type_name
         self.form_version = self.get_form_version()
         self.id_name = (
             f"surveydesigner{self.form_version}_{secrets.token_urlsafe(nbytes=8)}"
@@ -109,6 +115,9 @@ class XLSForm:
         self.bold_font = Font(bold=True)
         self.processed_questions = set()
         self.external_files = {}
+        self.external_file_sources = []
+        self.pulldata_file_sources = []
+        self.row_source_map = {}
 
         self.wb = Workbook()
         self.survey_sheet = self.wb.active
@@ -158,8 +167,15 @@ class XLSForm:
         sub_questions_prefetch = Prefetch(
             "sub_questions",
             queryset=SubQuestion.objects.select_related(
-                "suffix__choices", "suffix_2__choices", "recall_period"
-            ).prefetch_related(sub_questions_translations_prefetch),
+                "suffix__choices",
+                "suffix__choices__choice_filter_list",
+                "suffix_2__choices",
+                "suffix_2__choices__choice_filter_list",
+                "recall_period",
+            ).prefetch_related(
+                sub_questions_translations_prefetch,
+                "suffix__nested_suffixes",
+            ),
         )
 
         root_questions_translations_prefetch = Prefetch(
@@ -174,7 +190,7 @@ class XLSForm:
             queryset=RootQuestion.objects.prefetch_related(
                 sub_questions_prefetch, root_questions_translations_prefetch
             )
-            .select_related("choices")
+            .select_related("choices", "choices__choice_filter_list")
             .filter(base_question__repeat_sections=None),
         )
 
@@ -307,6 +323,7 @@ class XLSForm:
                 self.SURVEY_DESIGNER_METADATA_FIELD_NAMES[3],
                 self.get_generator_version(),
             ),
+            (self.SURVEY_DESIGNER_METADATA_FIELD_NAMES[4], self.survey_type_name),
         )
 
     def get_existing_survey_names(self):
@@ -382,16 +399,87 @@ class XLSForm:
             if choices is not None and hasattr(choices, "csv_file"):
                 choices_file = choices
 
-        if not choices_file or not getattr(choices_file, "csv_file", None):
-            return
-
-        file_field = choices_file.csv_file
-        file_name = os.path.basename(file_field.name)
+        file_field = getattr(choices_file, "csv_file", None)
+        file_name = os.path.basename(str(getattr(file_field, "name", "") or ""))
+        self.external_file_sources.append(
+            ExternalChoiceFileSource(
+                filename=file_name,
+                file_obj=file_field,
+                owner=self._reference_source(question),
+                file_owner=self._reference_source(choices_file),
+                question_type=str(question.type),
+                parameters=str(getattr(question, "parameters", "") or ""),
+                choice_filter=str(getattr(question, "choice_filter", "") or ""),
+            )
+        )
         if file_name and file_name not in self.external_files:
             self.external_files[file_name] = file_field
 
+    def _track_pulldata_files(self, question):
+        relation = getattr(question, "pulldata_files", None)
+        if relation is None:
+            attached_files = ()
+        else:
+            attached_files = tuple(relation.all())
+        self.pulldata_file_sources.append(
+            PulldataFileSource(
+                owner=self._reference_source(question),
+                values={
+                    field_name: str(getattr(question, field_name, "") or "")
+                    for field_name in QUESTION_EXPRESSION_FIELDS
+                },
+                attached_files=attached_files,
+            )
+        )
+
+    @staticmethod
+    def _reference_source(instance):
+        if instance is None:
+            return None
+        return {
+            "model": instance.__class__.__name__,
+            "id": instance.id,
+            "name": instance.name,
+        }
+
+    def _record_row_source(self, instance):
+        self.row_source_map[("survey", self.current_row_index)] = (
+            self._reference_source(instance)
+        )
+
+    def _record_question_source(self, question):
+        source = {
+            "model": question.__class__.__name__,
+            "id": question.id,
+            "name": question.name,
+        }
+        choices = question.choices
+        if isinstance(choices, ChoiceGroup):
+            source["choice_filter_list"] = self._reference_source(
+                choices.choice_filter_list
+            )
+        if isinstance(question, SubQuestion):
+            suffix = self._reference_source(question.suffix)
+            if suffix:
+                suffix["nested_suffixes"] = tuple(
+                    nested.name for nested in question.suffix.nested_suffixes.all()
+                )
+            source.update(
+                {
+                    "suffix": suffix,
+                    "suffix_2": self._reference_source(question.suffix_2),
+                    "recall_period": self._reference_source(question.recall_period),
+                    "effective_type": question.type,
+                    "effective_choice_list": (
+                        question.choices.name if question.choices else ""
+                    ),
+                }
+            )
+        self.row_source_map[("survey", self.current_row_index)] = source
+
     def add_question_row(self, question):
         self.increment_row_index()
+        self._record_question_source(question)
         self.fill_cell("type", question.get_xls_type())
         self.fill_cell("name", question.name)
         self.fill_cell("constraint", question.constraint)
@@ -434,8 +522,14 @@ class XLSForm:
         if question.choices:
             self.choices_ids.add(question.choices.id)
 
+        # Track files only after a row is emitted.  This naturally excludes
+        # unselected subquestions and includes questions nested in repeats.
+        self._track_external_file(question)
+        self._track_pulldata_files(question)
+
     def add_repeat_section(self, repeat_section):
         self.increment_row_index()
+        self._record_row_source(repeat_section)
         self.fill_cell("type", "begin_repeat", bold=True)
         self.fill_cell("name", repeat_section.name)
         self.fill_cell("relevant", repeat_section.relevant)
@@ -556,6 +650,7 @@ class XLSForm:
             cell.font = self.bold_font
 
     def fill_submodule_start(self, submodule):
+        self._record_row_source(submodule)
         self.fill_cell("type", "begin_group", bold=True)
         self.fill_cell("name", f"{submodule.name}_submodule")
         self.fill_cell("appearance", submodule.appearance)
@@ -574,6 +669,7 @@ class XLSForm:
             self.fill_cell("label", submodule.label)
 
     def fill_module_start(self, module):
+        self._record_row_source(module)
         self.fill_cell("type", "begin_group", bold=True)
         self.fill_cell("name", f"{module.name}_module")
         self.fill_cell("relevant", module.relevant)
@@ -674,7 +770,6 @@ class XLSForm:
     def add_root_question(self, root_question):
         self.processed_questions.add(root_question.name)
         self.add_question_row(root_question)
-        self._track_external_file(root_question)
 
         selected_suffixes = []
         for sub_question in root_question.sub_questions.order_by(
@@ -693,7 +788,6 @@ class XLSForm:
             ):
                 self.processed_questions.add(sub_question.name)
                 self.add_question_row(sub_question)
-                self._track_external_file(sub_question)
 
             if is_selected and suffix and suffix.name != "_oth":
                 selected_suffixes.append(sub_question.suffix)

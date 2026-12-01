@@ -7,10 +7,59 @@ import pandas as pd
 import pytest
 from django.core.exceptions import ValidationError
 from django.core.files.base import ContentFile
+from django.core.files.uploadedfile import SimpleUploadedFile
 from openpyxl import load_workbook
 from questions.const import QuestionType
-from questions.models import ChoiceGroupFile, RootQuestion, SubQuestion, Suffix
-from questions.services import DocConversion, XLSForm, XMLConversion
+from questions.models import (
+    ChoiceGroupFile,
+    PulldataFile,
+    RootQuestion,
+    SubQuestion,
+    Suffix,
+)
+from questions.services import (
+    DocConversion,
+    XLSForm,
+    XMLConversion,
+    build_generated_artifact,
+)
+
+
+def test_generated_artifact_collects_emitted_root_and_subquestion_pulldata(
+    submodule_1, root_question_1, sub_question_1, settings, tmp_path
+):
+    settings.MEDIA_ROOT = str(tmp_path)
+    content = b"id,display\n1,Lookup\n"
+    pulldata_file = PulldataFile.objects.create(
+        file=SimpleUploadedFile("lookup.csv", content, content_type="text/csv")
+    )
+    expression = "pulldata('lookup', 'display', 'id', 1)"
+    root_question_1.calculation = expression
+    root_question_1.save(update_fields=["calculation"])
+    sub_question_1.calculation = expression
+    sub_question_1.save(update_fields=["calculation"])
+    root_question_1.pulldata_files.add(pulldata_file)
+    sub_question_1.pulldata_files.add(pulldata_file)
+
+    form = XLSForm(
+        name="pulldata artifact",
+        submodule_ids=[submodule_1.id],
+        sub_question_ids=[sub_question_1.id],
+        submodules_order=[submodule_1.id],
+    )
+    artifact = build_generated_artifact(form)
+
+    assert artifact.external_files == {"lookup.csv": content}
+    workbook = load_workbook(io.BytesIO(artifact.xlsx_bytes), read_only=True)
+    survey = workbook["survey"]
+    headers = [cell.value for cell in survey[1]]
+    names = {
+        row[headers.index("name")]
+        for row in survey.iter_rows(min_row=2, values_only=True)
+        if row[headers.index("name")]
+    }
+    assert root_question_1.name in names
+    assert sub_question_1.name in names
 
 
 def test_xls_form_generation(
@@ -72,6 +121,7 @@ def test_xls_form_includes_survey_designer_metadata(submodule_1):
         "sd_metadata_generated_by": "survey_designer",
         "sd_metadata_export_id": xls_form.export_id,
         "sd_metadata_generator_version": xls_form.get_generator_version(),
+        "sd_metadata_survey_type": None,
     }
     for name, default in expected_defaults.items():
         assert rows[name]["type"] == "hidden"
@@ -126,10 +176,14 @@ def test_get_form_version(mocker, generator_version, expected):
     assert XLSForm.get_form_version() == expected
 
 
-def test_xls_form_rejects_survey_designer_metadata_name_collision(submodule_1):
-    reserved_name = "sd_metadata_export_id"
+@pytest.mark.parametrize(
+    "reserved_name", ["sd_metadata_export_id", "sd_metadata_survey_type"]
+)
+def test_xls_form_rejects_survey_designer_metadata_name_collision(
+    submodule_1, reserved_name
+):
     question = RootQuestion.objects.filter(submodule=submodule_1).first()
-    question.name = reserved_name
+    question.name = reserved_name.upper()
     question.save()
 
     xls_form = XLSForm(
@@ -207,7 +261,9 @@ def test_xls_form_collects_external_files_from_choice_group_file(
     settings.MEDIA_ROOT = tmp_path
     choices_file = ChoiceGroupFile.objects.create(
         name=f"FruitChoices_{uuid.uuid4().hex}",
-        csv_file=ContentFile(b"name,color\nbanana,yellow\n", name="fruits.csv"),
+        csv_file=ContentFile(
+            b"name,label,color\nbanana,Banana,yellow\n", name="fruits.csv"
+        ),
     )
     root_question_1.type = QuestionType.SELECT_ONE_FROM_FILE
     root_question_1.choices = None
@@ -226,6 +282,17 @@ def test_xls_form_collects_external_files_from_choice_group_file(
     assert expected_name in xls_form.external_files
     file_field = xls_form.external_files[expected_name]
     assert os.path.basename(file_field.name) == expected_name
+    source = xls_form.external_file_sources[0]
+    assert source.owner == {
+        "model": "RootQuestion",
+        "id": root_question_1.id,
+        "name": root_question_1.name,
+    }
+    assert source.file_owner == {
+        "model": "ChoiceGroupFile",
+        "id": choices_file.id,
+        "name": choices_file.name,
+    }
 
 
 def test_xls_form_collects_external_files_from_suffix_choice_group_file(
@@ -237,7 +304,7 @@ def test_xls_form_collects_external_files_from_suffix_choice_group_file(
     choices_file = ChoiceGroupFile.objects.create(
         name=f"ChoiceFile_{uuid.uuid4().hex}",
         csv_file=ContentFile(
-            b"name,color\nbanana,yellow\n",
+            b"name,label,color\nbanana,Banana,yellow\n",
             name=f"fruits_{uuid.uuid4().hex}.csv",
         ),
     )
@@ -270,6 +337,13 @@ def test_xls_form_collects_external_files_from_suffix_choice_group_file(
 
     csv_name = os.path.basename(choices_file.csv_file.name)
     assert csv_name in xls_form.external_files
+    source = xls_form.external_file_sources[0]
+    assert source.owner == {
+        "model": "SubQuestion",
+        "id": sub_question.id,
+        "name": sub_question.name,
+    }
+    assert source.file_owner["id"] == choices_file.id
 
 
 def test_xls_form_includes_module_relevant(submodule_1, root_question_1):
