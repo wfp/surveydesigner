@@ -34,13 +34,25 @@ export interface NotificationAcknowledgement {
   dismissed: boolean;
 }
 
-export const fetchNotifications = async (lang: string, signal: AbortSignal) =>
-  (
-    await API.get<SurveyNotification[]>("/notifications/", {
-      params: { lang },
-      signal,
-    })
-  ).data;
+export class UnexpectedResponseError extends Error {
+  constructor(endpoint: string) {
+    super(`Unexpected response from ${endpoint}`);
+    this.name = "UnexpectedResponseError";
+  }
+}
+
+export const fetchNotifications = async (lang: string, signal: AbortSignal) => {
+  const { data } = await API.get<SurveyNotification[]>("/notifications/", {
+    params: { lang },
+    signal,
+  });
+  // A proxy (e.g. CloudFront's SPA fallback) can answer an API error with
+  // index.html and status 200. Treat anything but a list as a failed request,
+  // so callers keep their retry/error handling instead of crashing on it.
+  if (!Array.isArray(data))
+    throw new UnexpectedResponseError("/notifications/");
+  return data;
+};
 
 export const fetchNotification = async (
   id: number,

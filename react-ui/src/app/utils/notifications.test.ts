@@ -6,6 +6,7 @@ import {
   fetchNotifications,
   fetchRelease,
   formatNotificationDate,
+  UnexpectedResponseError,
 } from "./notifications";
 
 vi.mock(".", () => ({ API: { get: vi.fn(), post: vi.fn() } }));
@@ -38,6 +39,31 @@ describe("notification API helpers", () => {
       params: { lang: "fr" },
       signal,
     });
+  });
+
+  it("returns the notification list", async () => {
+    const notice = { id: 1, title: "Update" };
+    vi.mocked(API.get).mockResolvedValueOnce({ data: [notice] });
+
+    await expect(
+      fetchNotifications("en", new AbortController().signal),
+    ).resolves.toEqual([notice]);
+  });
+
+  it.each([
+    [
+      "an HTML page (SPA fallback with status 200)",
+      "<!doctype html><html></html>",
+    ],
+    ["an object", { detail: "Not found." }],
+    ["an empty body", ""],
+    ["null", null],
+  ])("rejects %s instead of returning it as notifications", async (_, data) => {
+    vi.mocked(API.get).mockResolvedValueOnce({ data });
+
+    await expect(
+      fetchNotifications("en", new AbortController().signal),
+    ).rejects.toBeInstanceOf(UnexpectedResponseError);
   });
 
   it("reads the current CSRF cookie for every write and never posts a user ID", async () => {
