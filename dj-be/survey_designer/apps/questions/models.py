@@ -437,9 +437,14 @@ class ChoiceGroup(BaseWFPModelMixin):
         super().clean()
 
 
+def choice_group_file_upload_to(instance, filename):
+    # Isolate uploads so non-overwriting storage preserves the original basename.
+    return f"choice_lists/{uuid.uuid4().hex}/{filename}"
+
+
 class ChoiceGroupFile(BaseWFPModelMixin):
     label = ""
-    csv_file = models.FileField(upload_to="choice_lists/")
+    csv_file = models.FileField(upload_to=choice_group_file_upload_to, max_length=512)
     description_markdown = models.TextField(blank=True)
     notes = models.TextField(blank=True)
 
