@@ -25,7 +25,6 @@ import {
   useLocation,
 } from "react-router-dom";
 import * as Sentry from "@sentry/react";
-import { BrowserTracing } from "@sentry/tracing";
 import CookieConsent from "./components/CookieConsent";
 
 import store, { useAppSelector, useAppDispatch } from "./redux/store";
@@ -40,7 +39,7 @@ if (import.meta.env.PROD) {
     dsn: "https://8c095f18cb924974bd22a2978a7bc6e1@o274918.ingest.sentry.io/4503891341737984",
     tracesSampleRate: 0.001,
     release: VERSION || "0.local",
-    integrations: [new BrowserTracing()],
+    integrations: [Sentry.browserTracingIntegration()],
   });
 }
 
