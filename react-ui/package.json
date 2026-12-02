@@ -38,10 +38,6 @@
     "@reduxjs/toolkit": "1.9.7",
     "@sentry/react": "7.74.0",
     "@sentry/tracing": "7.74.0",
-    "@testing-library/jest-dom": "5.17.0",
-    "@testing-library/react": "12.1.5",
-    "@testing-library/react-hooks": "8.0.1",
-    "@testing-library/user-event": "14.5.1",
     "@types/react": "18.2.28",
     "@types/react-dom": "18.2.13",
     "@types/react-table": "7.7.16",
@@ -85,7 +81,6 @@
     "vite": "5.4.21",
     "vite-plugin-pwa": "0.16.5",
     "vite-plugin-svgr": "4.1.0",
-    "vitest": "0.34.6",
     "ws": "8.17.1"
   },
   "devDependencies": {
@@ -94,6 +89,9 @@
     "@babel/preset-env": "7.23.2",
     "@babel/preset-react": "7.22.15",
     "@playwright/test": "1.61.1",
+    "@testing-library/jest-dom": "5.17.0",
+    "@testing-library/react": "12.1.5",
+    "@testing-library/user-event": "14.5.1",
     "@types/jest": "29.5.5",
     "@types/lodash": "4.14.199",
     "@types/react-beautiful-dnd": "13.1.5",
@@ -102,8 +100,7 @@
     "@typescript-eslint/eslint-plugin": "5.62.0",
     "@typescript-eslint/parser": "5.62.0",
     "@vitest/coverage-v8": "0.34.6",
-    "@vitest/ui": "0.21.1",
-    "c8": "7.14.0",
+    "@vitest/ui": "0.34.6",
     "eslint": "8.55.0",
     "eslint-config-airbnb": "19.0.4",
     "eslint-config-prettier": "8.10.0",
@@ -115,7 +112,7 @@
     "jsdom": "20.0.3",
     "prettier": "3.5.3",
     "sass": "1.69.3",
-    "vitest": "0.21.1"
+    "vitest": "0.34.6"
   },
   "resolutions": {
     "@octokit/plugin-paginate-rest": "9.2.2",
