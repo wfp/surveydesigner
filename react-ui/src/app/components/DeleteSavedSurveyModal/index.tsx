@@ -8,7 +8,7 @@ import { SavedSurvey } from "../../types/api";
 
 export interface DeleteSavedSurveyModalOptionsInterface {
   isOpen: boolean;
-  uuid: number | null;
+  uuid: SavedSurvey["uuid"] | null;
 }
 
 interface DeleteSavedSurveyModalProps {

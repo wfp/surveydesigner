@@ -6,33 +6,33 @@ import {
   FormProvider,
   FieldValues,
 } from "react-hook-form";
-import { Column } from "react-table";
+import { DataColumn } from "../TableComponent";
 import { useTranslation } from "react-i18next";
 import ReactDatePicker from "react-datepicker";
 
-interface FilterInterface {
+interface FilterInterface<T extends object> {
   filters: {
     [key: string]: unknown;
   };
   updateFilters: (newFilters: object) => void;
   clearFilters: () => void;
-  columns: Column<any>[];
+  columns: DataColumn<T>[];
   showFilters: boolean;
   setShowFilters: (showFilters: boolean) => void;
 }
 
-function Filters({
+function Filters<T extends object>({
   filters,
   updateFilters,
   clearFilters,
   columns,
   showFilters,
   setShowFilters,
-}: FilterInterface) {
+}: FilterInterface<T>) {
   const { t } = useTranslation();
   const buttonRef = useRef<HTMLButtonElement>(null);
-  const [startDate, setStartDate] = useState(null);
-  const [endDate, setEndDate] = useState(null);
+  const [startDate, setStartDate] = useState<Date | null>(null);
+  const [endDate, setEndDate] = useState<Date | null>(null);
   const [focusedInput, setFocusedInput] = useState(null);
   const methods = useForm<FieldValues>({
     defaultValues: filters,
@@ -63,12 +63,12 @@ function Filters({
           <form onSubmit={handleSubmit(onSubmit)}>
             <div className="filter-options">
               {columns
-                .filter((column) => column.accessor !== "actions")
+                .filter((column) => column.accessorKey !== "actions")
                 .map((column) => {
-                  if (column.accessor === "sortable_updated_at") {
+                  if (column.accessorKey === "sortable_updated_at") {
                     // Render the DateRangePicker for the "sortable_updated_at" field
                     return (
-                      <div key={column.accessor}>
+                      <div key={column.accessorKey}>
                         <label>{t("surveyTable.lastSavedDate")}</label>
                         <DateRangePicker
                           datePicker={ReactDatePicker}
@@ -82,14 +82,14 @@ function Filters({
                   } else {
                     // Render a regular text input for other fields
                     return (
-                      <div key={column.accessor}>
-                        <label htmlFor={column.accessor}>
-                          {column.Header as string}
+                      <div key={column.accessorKey}>
+                        <label htmlFor={column.accessorKey}>
+                          {column.header as string}
                         </label>
                         <Controller
                           render={({ field }) => <input {...field} />}
                           control={control}
-                          name={column.accessor as string}
+                          name={column.accessorKey as string}
                           defaultValue=""
                         />
                       </div>
@@ -103,8 +103,8 @@ function Filters({
                 small
                 onClick={() => {
                   reset(
-                    columns.reduce((acc, column) => {
-                      acc[column.accessor] = "";
+                    columns.reduce<Record<string, string>>((acc, column) => {
+                      acc[column.accessorKey] = "";
                       return acc;
                     }, {}),
                   );

@@ -11,7 +11,7 @@ import { getSurveyTags } from "../../utils";
 
 export interface ShareSavedSurveyModalOptionsInterface {
   isOpen: boolean;
-  uuid: number | null;
+  uuid: SavedSurvey["uuid"] | null;
 }
 
 interface ShareSurveyModalProps {

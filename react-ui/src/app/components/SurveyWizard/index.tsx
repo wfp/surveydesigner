@@ -355,7 +355,7 @@ function SurveyWizard() {
         isFetching={savedSurveys.isLoading}
         count={savedSurveyLabelsData ? savedSurveyLabelsData.length : 0}
         actions={{
-          edit: (surveyID: number) => {
+          edit: (surveyID: string | number) => {
             dispatch(modulesActions.clearModules());
             const survey =
               savedSurveys.data !== null
@@ -368,10 +368,10 @@ function SurveyWizard() {
             setSelectedSurveyToEdit(survey || null);
             setModuleCriteriaWereChanged(false);
           },
-          delete: (surveyID: number) => {
+          delete: (surveyID: string | number) => {
             setDeleteSavedSurveyModalOptions({ uuid: surveyID, isOpen: true });
           },
-          share: (surveyID: number) => {
+          share: (surveyID: string | number) => {
             setShareSavedSurveyModalOptions({ uuid: surveyID, isOpen: true });
           },
         }}
