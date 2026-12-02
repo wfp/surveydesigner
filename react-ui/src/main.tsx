@@ -16,6 +16,7 @@
  */
 import React, { Suspense } from "react";
 import { createRoot } from "react-dom/client";
+import * as Sentry from "@sentry/react";
 import { Loading } from "@wfp/react";
 import "./styles/index.scss";
 import "./locales/i18n";
@@ -25,7 +26,11 @@ import store from "./app/redux/store";
 
 const container = document.getElementById("root");
 if (container) {
-  const root = createRoot(container);
+  const root = createRoot(container, import.meta.env.PROD ? {
+    onUncaughtError: Sentry.reactErrorHandler(),
+    onCaughtError: Sentry.reactErrorHandler(),
+    onRecoverableError: Sentry.reactErrorHandler(),
+  } : undefined);
   root.render(
     <Provider store={store}>
       <Suspense fallback={<Loading withOverlay small={false} />}>

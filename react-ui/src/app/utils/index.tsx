@@ -70,7 +70,7 @@ function TextRenderer(props: TextRendererProps) {
   return <Text>{props.children}</Text>;
 }
 
-type ImgRendererProps = JSX.IntrinsicElements["img"] & ReactMarkdownProps;
+type ImgRendererProps = React.JSX.IntrinsicElements["img"] & ReactMarkdownProps;
 
 function ImgRenderer(props: ImgRendererProps) {
   // use div "img-wrapper" and wrap props in <img>

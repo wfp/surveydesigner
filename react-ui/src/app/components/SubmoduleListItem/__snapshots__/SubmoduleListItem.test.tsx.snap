@@ -3,11 +3,11 @@
 exports[`SubmoduleListItem > should match snapshot 1`] = `
 <div>
   <div
-    aria-describedby="rfd-hidden-text-:r0:-hidden-text-:r1:"
+    aria-describedby="rfd-hidden-text-_r_0_-hidden-text-_r_1_"
     class="whiteBackground"
-    data-rfd-drag-handle-context-id=":r0:"
+    data-rfd-drag-handle-context-id="_r_0_"
     data-rfd-drag-handle-draggable-id="submodule-0"
-    data-rfd-draggable-context-id=":r0:"
+    data-rfd-draggable-context-id="_r_0_"
     data-rfd-draggable-id="submodule-0"
     data-testid="submodule-draggable-0"
     draggable="false"

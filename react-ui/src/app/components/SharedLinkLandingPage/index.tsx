@@ -23,7 +23,7 @@ import DocFetcher from "../DocFetcher";
 
 interface ActionButtonInterface {
   id: string;
-  label: string | JSX.Element;
+  label: string | React.JSX.Element;
   onClick: () => void;
   icon: IconType;
   backgroundColor?: string;
