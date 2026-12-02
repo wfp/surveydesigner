@@ -127,8 +127,8 @@ importers:
         specifier: 18.2.0
         version: 18.2.0(react@18.2.0)
       react-hook-form:
-        specifier: 7.47.0
-        version: 7.47.0(react@18.2.0)
+        specifier: 7.92.0
+        version: 7.92.0(@types/react@18.2.28)(react@18.2.0)
       react-i18next:
         specifier: 13.3.0
         version: 13.3.0(i18next@23.5.1)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
@@ -148,8 +148,8 @@ importers:
         specifier: 6.8.1
         version: 6.8.1(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
       react-select:
-        specifier: 5.7.7
-        version: 5.7.7(@types/react@18.2.28)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
+        specifier: 5.10.2
+        version: 5.10.2(@types/react@18.2.28)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
       react-table:
         specifier: 7.8.0
         version: 7.8.0(react@18.2.0)
@@ -4308,11 +4308,15 @@ packages:
   react-fast-compare@3.2.2:
     resolution: {integrity: sha512-nsO+KSNgo1SbJqJEYRE9ERzo7YtYbou/OqjSQKxV7jcKox7+usiUVZOAC+XnDOABXggQTno0Y1CpVnuWEc1boQ==}
 
-  react-hook-form@7.47.0:
-    resolution: {integrity: sha512-F/TroLjTICipmHeFlMrLtNLceO2xr1jU3CyiNla5zdwsGUGu2UOxxR4UyJgLlhMwLW/Wzp4cpJ7CPfgJIeKdSg==}
-    engines: {node: '>=12.22.0'}
+  react-hook-form@7.92.0:
+    resolution: {integrity: sha512-O5ILyY5fYHN7N13Pfxpe55KboyNFsJdM03BHpshQkClJd8raugiAUGY7VjifITrfhVxyx81ko25azXCoayhf1w==, tarball: https://registry.npmjs.org/react-hook-form/-/react-hook-form-7.92.0.tgz}
+    engines: {node: '>=18.0.0'}
     peerDependencies:
-      react: ^16.8.0 || ^17 || ^18
+      '@types/react': '*'
+      react: ^16.8.0 || ^17 || ^18 || ^19
+    peerDependenciesMeta:
+      '@types/react':
+        optional: true
 
   react-i18next@13.3.0:
     resolution: {integrity: sha512-FlR9xjYHSPIJfQspEmkN0yOlxgRyNuiJKJ8gCaZH08UJ7SZHG+VrptEPcpEMEchjNoCOZdKcvJ3PnmHEZhkeXg==}
@@ -4413,11 +4417,11 @@ packages:
     peerDependencies:
       react: '>=16.8'
 
-  react-select@5.7.7:
-    resolution: {integrity: sha512-HhashZZJDRlfF/AKj0a0Lnfs3sRdw/46VJIRd8IbB9/Ovr74+ZIwkAdSBjSPXsFMG+u72c5xShqwLSKIJllzqw==}
+  react-select@5.10.2:
+    resolution: {integrity: sha512-Z33nHdEFWq9tfnfVXaiM12rbJmk+QjFEztWLtmXqQhz6Al4UZZ9xc0wiatmGtUOCCnHN0WizL3tCMYRENX4rVQ==, tarball: https://registry.npmjs.org/react-select/-/react-select-5.10.2.tgz}
     peerDependencies:
-      react: ^16.8.0 || ^17.0.0 || ^18.0.0
-      react-dom: ^16.8.0 || ^17.0.0 || ^18.0.0
+      react: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
+      react-dom: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
 
   react-table@7.8.0:
     resolution: {integrity: sha512-hNaz4ygkZO4bESeFfnfOft73iBUj8K5oKi1EcSHPAibEydfsX2MyU6Z8KCr3mv3C9Kqqh71U+DhZkFvibbnPbA==}
@@ -10066,9 +10070,11 @@ snapshots:
 
   react-fast-compare@3.2.2: {}
 
-  react-hook-form@7.47.0(react@18.2.0):
+  react-hook-form@7.92.0(@types/react@18.2.28)(react@18.2.0):
     dependencies:
       react: 18.2.0
+    optionalDependencies:
+      '@types/react': 18.2.28
 
   react-i18next@13.3.0(i18next@23.5.1)(react-dom@18.2.0(react@18.2.0))(react@18.2.0):
     dependencies:
@@ -10170,7 +10176,7 @@ snapshots:
       '@remix-run/router': 1.3.2
       react: 18.2.0
 
-  react-select@5.7.7(@types/react@18.2.28)(react-dom@18.2.0(react@18.2.0))(react@18.2.0):
+  react-select@5.10.2(@types/react@18.2.28)(react-dom@18.2.0(react@18.2.0))(react@18.2.0):
     dependencies:
       '@babel/runtime': 7.28.4
       '@emotion/cache': 11.14.0
