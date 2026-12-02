@@ -7,7 +7,7 @@ import React, {
 
 import { Button, Loading } from "@wfp/react";
 import { ButtonKind } from "@wfp/react/src/types/utils";
-import { useDispatch } from "react-redux";
+import { useAppDispatch } from "../../redux/store";
 import { CellProps, Column } from "react-table";
 import { useTranslation } from "react-i18next";
 import TableComponent from "../TableComponent";
@@ -117,7 +117,7 @@ const SurveyTable = React.forwardRef(
     ref
   ) => {
     const { t } = useTranslation();
-    const dispatch = useDispatch();
+    const dispatch = useAppDispatch();
 
     const [filters, setFilters] = useState({});
     const [paginationFilters, setPaginationFilters] = useState({});

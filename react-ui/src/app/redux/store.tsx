@@ -1,5 +1,5 @@
 import {
-  AnyAction,
+  UnknownAction,
   configureStore as reduxConfigureStore,
   createAsyncThunk,
   ThunkAction,
@@ -28,7 +28,7 @@ export type AppThunk<ReturnType = void> = ThunkAction<
   ReturnType,
   RootState,
   unknown,
-  AnyAction
+  UnknownAction
 >;
 
 export const useAppDispatch: () => AppDispatch = useDispatch;
