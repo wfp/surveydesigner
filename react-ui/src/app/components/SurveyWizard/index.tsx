@@ -229,9 +229,14 @@ function SurveyWizard() {
   const next = useCallback(
     (): PrevNextStepCallback => (nextCallback, prevCallback) => {
       if (step !== goToStep) {
+        // Consume this click even if validation fails. Form edits must not
+        // replay a previous navigation request when their callbacks change.
+        const targetStep = goToStep;
+        setGoToStep(step);
         const proceed = () => {
-          setStep(goToStep);
-          navigate(`/design/${paths[goToStep]}`);
+          setStep(targetStep);
+          setGoToStep(targetStep);
+          navigate(`/design/${paths[targetStep]}`);
         };
 
         if (goToStep > step) {
