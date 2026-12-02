@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Draggable, Droppable } from "react-beautiful-dnd";
+import { Draggable, Droppable } from "@hello-pangea/dnd";
 
 import { Link, List, ListItem, Tooltip } from "@wfp/react";
 

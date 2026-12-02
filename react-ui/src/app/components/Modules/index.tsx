@@ -13,7 +13,7 @@ import {
   DragDropContext,
   Droppable,
   OnDragEndResponder,
-} from "react-beautiful-dnd";
+} from "@hello-pangea/dnd";
 import { useTranslation } from "react-i18next";
 import { useAppDispatch, useAppSelector } from "../../redux/store";
 import { fetchModules } from "../../redux/actions/modulesActions";
