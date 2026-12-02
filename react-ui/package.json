@@ -5,7 +5,7 @@
   "author": "Davis NDEGWAH <davis.ndegwah@wfp.org>",
   "private": true,
   "engines": {
-    "node": ">=16",
+    "node": ">=18",
     "pnpm": ">=3"
   },
   "scripts": {
@@ -89,8 +89,9 @@
     "@babel/preset-env": "7.23.2",
     "@babel/preset-react": "7.22.15",
     "@playwright/test": "1.61.1",
+    "@testing-library/dom": "10.4.2",
     "@testing-library/jest-dom": "5.17.0",
-    "@testing-library/react": "12.1.5",
+    "@testing-library/react": "16.3.3",
     "@testing-library/user-event": "14.5.1",
     "@types/jest": "29.5.5",
     "@types/lodash": "4.14.199",
