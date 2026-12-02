@@ -392,9 +392,7 @@ function ApiKeys() {
           notifications.map((item, index) => (
             <Callout
               // eslint-disable-next-line react/no-array-index-key
-              key={`${item.kind}${index}`}
-              iconDescription="close"
-              kind={item.kind}
+              key={`${item.kind}${index}`}              kind={item.kind}
               lowContrast
               statusIconDescription=""
               subtitle={item.subtitle}

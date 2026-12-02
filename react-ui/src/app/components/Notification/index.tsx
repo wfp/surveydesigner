@@ -15,9 +15,7 @@ function Notification() {
 
     return (
       <div style={{ position: "fixed", bottom: 20, right: 20, zIndex: 1 }}>
-        <Callout
-          iconDescription="close"
-          kind={kind}
+        <Callout          kind={kind}
           lowContrast
           statusIconDescription=""
           subtitle={isTextMessage ? (msg ?? "") : ""}

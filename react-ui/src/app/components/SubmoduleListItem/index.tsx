@@ -59,7 +59,7 @@ function SubmoduleListItem({
         modifiers={[]}
         placement="top"
         trigger="hover"
-        useWrapper
+        createRefWrapper
       >
         {label}
       </Tooltip>
@@ -131,7 +131,7 @@ function SubmoduleListItem({
                       checked={submodules.includes(submodule.id)}
                       onChange={(event, checked, customId) => {
                         event.persist();
-                        handleSubmoduleChange(checked, submodule, event);
+                        handleSubmoduleChange(checked ?? false, submodule, event);
                       }}
                     />
 

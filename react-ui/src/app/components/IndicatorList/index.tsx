@@ -44,7 +44,7 @@ function IndicatorList({
         modifiers={[]}
         placement="top"
         trigger="hover"
-        useWrapper
+        createRefWrapper
       >
         {label}
       </Tooltip>
@@ -83,7 +83,7 @@ function IndicatorList({
                     }
                     onChange={(event, checked) => {
                       event.persist();
-                      handleIndicatorOnChange(checked, indicator, event);
+                      handleIndicatorOnChange(checked ?? false, indicator, event);
                     }}
                   />
                   {/* Admin link icon */}

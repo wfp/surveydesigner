@@ -63,13 +63,9 @@ const MaintenanceNotification = () => {
               Snooze for 1 day
             </NotificationActionButton>
           </div>
-        }
-        iconDescription="Dismiss"
-        statusIconDescription="Maintenance status"
+        }        statusIconDescription="Maintenance status"
         role="alert"
-        onCloseButtonClick={() => setShouldShow(false)}
-        hideCloseButton={false}
-        lowContrast
+        onCloseButtonClick={() => setShouldShow(false)}        lowContrast
         style={{
           marginTop: "2rem",
           marginBottom: "0rem",

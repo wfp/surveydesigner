@@ -409,10 +409,10 @@ function SurveyWizard() {
         }}
       >
         {step > 0 ? t("actions.previous") : t("surveyWizard.savedSurveys")}
-        <FontAwesomeIcon
+        <FontAwesomeIcon aria-hidden={false} role="img"
           icon={faArrowLeft}
           className="wfp--btn__icon"
-          description="previous"
+          aria-label="previous"
         />
       </Button>
     );
@@ -489,10 +489,10 @@ function SurveyWizard() {
                       placement="top"
                       trigger="hover"
                     >
-                      <FontAwesomeIcon
+                      <FontAwesomeIcon aria-hidden={false} role="img"
                         icon={faCircleQuestion}
                         className="wfp--btn__icon info-icon"
-                        description="help"
+                        aria-label="help"
                         style={{ marginLeft: "0.5rem" }}
                       />
                     </Tooltip>
@@ -705,10 +705,10 @@ function SurveyWizard() {
                       }}
                     >
                       {t("actions.next")}
-                      <FontAwesomeIcon
+                      <FontAwesomeIcon aria-hidden={false} role="img"
                         icon={faArrowRight}
                         className="wfp--btn__icon"
-                        description="next"
+                        aria-label="next"
                       />
                     </Button>
                   ) : (
@@ -744,10 +744,10 @@ function SurveyWizard() {
                       }}
                     >
                       {t("actions.save")}
-                      <FontAwesomeIcon
+                      <FontAwesomeIcon aria-hidden={false} role="img"
                         icon={faFloppyDisk}
                         className="wfp--btn__icon"
-                        description="save"
+                        aria-label="save"
                       />
                     </Button>
                   </div>

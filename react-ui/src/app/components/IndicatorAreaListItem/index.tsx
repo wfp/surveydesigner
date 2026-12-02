@@ -91,7 +91,7 @@ function IndicatorAreaListItem({
           modifiers={[]}
           placement="top"
           trigger="hover"
-          useWrapper
+          createRefWrapper
         >
           {label}
         </Tooltip>
