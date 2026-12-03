@@ -2,10 +2,8 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faChevronLeft,
   faChevronRight,
-  faPause,
-  faPlay,
 } from "@fortawesome/free-solid-svg-icons";
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { LANDING_FEATURES } from "./featuresData";
 import { LandingFeatureCard } from "./LandingFeatureCard";
@@ -14,12 +12,12 @@ import styles from "../styles.module.scss";
 export function LandingFeaturesSection() {
   const { t } = useTranslation();
   const [activeFeatureIndex, setActiveFeatureIndex] = useState(0);
-  const [rotationEnabled, setRotationEnabled] = useState(
-    () => !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches,
+  const [reducedMotion, setReducedMotion] = useState(
+    () =>
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false,
   );
-  const [hovered, setHovered] = useState(false);
   const [visible, setVisible] = useState(() => !document.hidden);
-  const pointerRotationAction = useRef<boolean | null>(null);
+  const [resumeAt, setResumeAt] = useState(0);
   const activeFeature = LANDING_FEATURES[activeFeatureIndex];
   const nextFeatureIndex = (activeFeatureIndex + 1) % LANDING_FEATURES.length;
   const activeScreenshotSrc = `${window.static_url || ""}img/${activeFeature.image}`;
@@ -28,7 +26,7 @@ export function LandingFeaturesSection() {
     const handleVisibility = () => setVisible(!document.hidden);
     const motion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
     const handleMotion = () => {
-      if (motion?.matches) setRotationEnabled(false);
+      setReducedMotion(motion?.matches ?? false);
     };
     document.addEventListener("visibilitychange", handleVisibility);
     motion?.addEventListener("change", handleMotion);
@@ -39,17 +37,22 @@ export function LandingFeaturesSection() {
   }, []);
 
   useEffect(() => {
-    if (!rotationEnabled || hovered || !visible) return;
-    const timeout = window.setTimeout(() => {
-      if (!document.hidden) {
-        setActiveFeatureIndex((index) => (index + 1) % LANDING_FEATURES.length);
-      }
-    }, 3000);
+    if (reducedMotion || !visible) return;
+    const timeout = window.setTimeout(
+      () => {
+        if (!document.hidden) {
+          setActiveFeatureIndex(
+            (index) => (index + 1) % LANDING_FEATURES.length,
+          );
+        }
+      },
+      Math.max(1000, resumeAt - Date.now()),
+    );
     return () => window.clearTimeout(timeout);
-  }, [activeFeatureIndex, rotationEnabled, hovered, visible]);
+  }, [activeFeatureIndex, reducedMotion, resumeAt, visible]);
 
   const selectFeature = (index: number) => {
-    setRotationEnabled(false);
+    setResumeAt(Date.now() + 2000);
     setActiveFeatureIndex(index);
   };
 
@@ -77,9 +80,6 @@ export function LandingFeaturesSection() {
         className={styles.section}
         aria-labelledby="landing-features-title"
         aria-roledescription="carousel"
-        onMouseEnter={() => setHovered(true)}
-        onMouseLeave={() => setHovered(false)}
-        onFocusCapture={() => setRotationEnabled(false)}
       >
         <div className={styles.sectionInner}>
           <div className={styles.sectionText}>
@@ -89,29 +89,6 @@ export function LandingFeaturesSection() {
             <p className={styles.sectionIntro}>
               {t("landingPage.featuresIntro")}
             </p>
-            <button
-              type="button"
-              className={styles.rotationButton}
-              onPointerDown={() => {
-                // Capture the intended action before focus pauses rotation.
-                pointerRotationAction.current = !rotationEnabled;
-              }}
-              onClick={() => {
-                const pointerAction = pointerRotationAction.current;
-                pointerRotationAction.current = null;
-                setRotationEnabled((enabled) => pointerAction ?? !enabled);
-              }}
-            >
-              <FontAwesomeIcon
-                icon={rotationEnabled ? faPause : faPlay}
-                aria-hidden="true"
-              />
-              {t(
-                rotationEnabled
-                  ? "landingPage.pauseFeatures"
-                  : "landingPage.resumeFeatures",
-              )}
-            </button>
             <div
               className={styles.featuresGrid}
               role="group"
@@ -130,7 +107,7 @@ export function LandingFeaturesSection() {
           </div>
           <div
             className={styles.sectionVisual}
-            aria-live={rotationEnabled ? "off" : "polite"}
+            aria-live={reducedMotion ? "polite" : "off"}
             aria-atomic="true"
           >
             <button

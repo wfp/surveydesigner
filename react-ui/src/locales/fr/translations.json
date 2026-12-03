@@ -98,8 +98,6 @@
         "feature5Text": "Participez aux processus de révision technique et de validation afin que les questionnaires soient prêts avant le travail de terrain.",
         "feature6Title": "Documentation et traçabilité",
         "feature6Text": "Enregistrez le contexte, les hypothèses et les versions afin que les futures équipes comprennent comment et pourquoi les enquêtes ont été conçues.",
-        "pauseFeatures": "Mettre en pause le défilement",
-        "resumeFeatures": "Reprendre le défilement",
         "featureScreenshot": "{{feature}} — capture d’écran de Survey Designer"
     },
     "modules": {

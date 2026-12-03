@@ -45,9 +45,9 @@ describe("landing feature rotation", () => {
   const selected = (index: number) =>
     document.getElementById(`landing-feature-${index}`);
 
-  it("keeps each feature for three seconds, matches its image, and wraps around", () => {
+  it("rotates every second, matches its image, and wraps around", () => {
     render(<LandingFeaturesSection />);
-    advance(2999);
+    advance(999);
     expect(selected(0)).toHaveAttribute("aria-pressed", "true");
     advance(1);
     for (let index = 1; index <= LANDING_FEATURES.length; index += 1) {
@@ -61,61 +61,67 @@ describe("landing feature rotation", () => {
         "alt",
         `${LANDING_FEATURES[current].titleKey} screenshot`,
       );
-      if (index < LANDING_FEATURES.length) advance(3000);
+      if (index < LANDING_FEATURES.length) advance(1000);
     }
   });
 
-  it("pauses while hovered and restarts with a full interval after leaving", () => {
+  it("continues rotating while hovered or focused and has no pause control", () => {
     render(<LandingFeaturesSection />);
     const carousel = screen.getByRole("region");
-    advance(2500);
     fireEvent.mouseEnter(carousel);
-    advance(9000);
-    expect(selected(0)).toHaveAttribute("aria-pressed", "true");
-    fireEvent.mouseLeave(carousel);
-    advance(2999);
-    expect(selected(0)).toHaveAttribute("aria-pressed", "true");
-    advance(1);
-    expect(selected(1)).toHaveAttribute("aria-pressed", "true");
-  });
-
-  it("stops on focus and resumes only when requested", () => {
-    render(<LandingFeaturesSection />);
     fireEvent.focus(selected(0)!);
-    fireEvent.blur(selected(0)!);
-    advance(9000);
-    expect(selected(0)).toHaveAttribute("aria-pressed", "true");
-    fireEvent.click(
-      screen.getByRole("button", { name: "landingPage.resumeFeatures" }),
-    );
-    advance(3000);
+    advance(1000);
     expect(selected(1)).toHaveAttribute("aria-pressed", "true");
-  });
-
-  it("honors a pointer pause even though focusing the control also pauses", () => {
-    render(<LandingFeaturesSection />);
-    const pause = screen.getByRole("button", {
-      name: "landingPage.pauseFeatures",
-    });
-    fireEvent.pointerDown(pause);
-    fireEvent.focus(pause);
-    fireEvent.click(pause);
-    advance(6000);
-    expect(selected(0)).toHaveAttribute("aria-pressed", "true");
     expect(
-      screen.getByRole("button", { name: "landingPage.resumeFeatures" }),
-    ).toBeVisible();
+      screen.queryByText("landingPage.pauseFeatures"),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("landingPage.resumeFeatures"),
+    ).not.toBeInTheDocument();
   });
 
-  it("preserves manual selection and previous/next controls", () => {
+  it("pauses for two seconds after an arrow click then resumes every second", () => {
+    render(<LandingFeaturesSection />);
+    advance(750);
+    const next = screen.getByRole("button", { name: "actions.next" });
+    fireEvent.focus(next);
+    fireEvent.click(next);
+    advance(1999);
+    expect(selected(1)).toHaveAttribute("aria-pressed", "true");
+    advance(1);
+    expect(selected(2)).toHaveAttribute("aria-pressed", "true");
+    advance(999);
+    expect(selected(2)).toHaveAttribute("aria-pressed", "true");
+    advance(1);
+    expect(selected(3)).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("restarts the two-second pause after each arrow click, including wrapping", () => {
+    render(<LandingFeaturesSection />);
+    const previous = screen.getByRole("button", { name: "actions.previous" });
+    fireEvent.click(previous);
+    expect(selected(5)).toHaveAttribute("aria-pressed", "true");
+    advance(1500);
+    fireEvent.click(previous);
+    advance(1999);
+    expect(selected(4)).toHaveAttribute("aria-pressed", "true");
+    advance(1);
+    expect(selected(5)).toHaveAttribute("aria-pressed", "true");
+    advance(1000);
+    expect(selected(0)).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("also resumes after selecting a feature or clicking the screenshot", () => {
     render(<LandingFeaturesSection />);
     fireEvent.click(selected(3)!);
-    advance(6000);
+    advance(1999);
     expect(selected(3)).toHaveAttribute("aria-pressed", "true");
-    fireEvent.click(screen.getByRole("button", { name: "actions.previous" }));
-    expect(selected(2)).toHaveAttribute("aria-pressed", "true");
-    fireEvent.click(screen.getByRole("button", { name: "actions.next" }));
-    expect(selected(3)).toHaveAttribute("aria-pressed", "true");
+    advance(1);
+    expect(selected(4)).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("img").closest("button")!);
+    expect(selected(5)).toHaveAttribute("aria-pressed", "true");
+    advance(2000);
+    expect(selected(0)).toHaveAttribute("aria-pressed", "true");
   });
 
   it("pauses in a hidden tab without catching up on return", () => {
@@ -126,18 +132,16 @@ describe("landing feature rotation", () => {
     expect(selected(0)).toHaveAttribute("aria-pressed", "true");
     hidden = false;
     fireEvent(document, new Event("visibilitychange"));
-    advance(3000);
+    advance(1000);
     expect(selected(1)).toHaveAttribute("aria-pressed", "true");
   });
 
-  it("starts paused for reduced motion and permits explicit playback", () => {
+  it("respects reduced motion while keeping manual controls available", () => {
     motion.matches = true;
     render(<LandingFeaturesSection />);
     advance(6000);
     expect(selected(0)).toHaveAttribute("aria-pressed", "true");
-    fireEvent.click(
-      screen.getByRole("button", { name: "landingPage.resumeFeatures" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "actions.next" }));
     advance(3000);
     expect(selected(1)).toHaveAttribute("aria-pressed", "true");
   });
@@ -148,6 +152,10 @@ describe("landing feature rotation", () => {
     act(() => motion.addEventListener.mock.calls[0][1]());
     advance(6000);
     expect(selected(0)).toHaveAttribute("aria-pressed", "true");
+    motion.matches = false;
+    act(() => motion.addEventListener.mock.calls[0][1]());
+    advance(1000);
+    expect(selected(1)).toHaveAttribute("aria-pressed", "true");
     view.unmount();
     expect(vi.getTimerCount()).toBe(0);
     expect(motion.removeEventListener).toHaveBeenCalledWith(
