@@ -11,7 +11,7 @@ export function LandingHero() {
   const screenshotSrc = `${window.static_url || ""}img/home_page_screen.png`;
 
   return (
-    <section className={styles.hero}>
+    <section id="overview" className={styles.hero}>
       <div className={styles.heroInner}>
         <div className={styles.heroContent}>
           <h1 className={styles.heroTitle}>

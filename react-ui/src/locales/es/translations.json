@@ -17,7 +17,8 @@
         "share": "Compartir",
         "previous": "Anterior",
         "next": "Próximo",
-        "save": "Ahorrar"
+        "save": "Ahorrar",
+        "selectLanguage": "Seleccionar idioma"
     },
     "filters": {
         "show": "Mostrar filtros",
@@ -96,7 +97,10 @@
         "feature5Title": "Flujos de revisión integrados",
         "feature5Text": "Apoye los procesos de revisión técnica y aprobación para que los cuestionarios estén listos antes del trabajo de campo.",
         "feature6Title": "Documentación y trazabilidad",
-        "feature6Text": "Capture el contexto, los supuestos y las versiones para que los equipos futuros entiendan cómo y por qué se diseñaron las encuestas."
+        "feature6Text": "Capture el contexto, los supuestos y las versiones para que los equipos futuros entiendan cómo y por qué se diseñaron las encuestas.",
+        "pauseFeatures": "Pausar la rotación de funciones",
+        "resumeFeatures": "Reanudar la rotación de funciones",
+        "featureScreenshot": "{{feature}} — captura de pantalla de Survey Designer"
     },
     "modules": {
         "errors": {

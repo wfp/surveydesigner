@@ -24,7 +24,7 @@ exports[`Footer > should match snapshot 1`] = `
                 <h3
                   class="_footerHeading_9523f5"
                 >
-                  Survey Designer
+                  landingPage.title
                 </h3>
                 <p
                   class="_footerText_9523f5"
@@ -46,7 +46,7 @@ exports[`Footer > should match snapshot 1`] = `
                   >
                     <a
                       class="wfp--link"
-                      href="#about"
+                      href="/#overview"
                     >
                       <svg
                         aria-hidden="true"
@@ -70,22 +70,16 @@ exports[`Footer > should match snapshot 1`] = `
                   <li
                     class="_footerListItem_9523f5"
                   >
-                    <a
-                      class="wfp--link"
-                      href="#"
-                    >
+                    <span>
                       footer.documentation
-                    </a>
+                    </span>
                   </li>
                   <li
                     class="_footerListItem_9523f5"
                   >
-                    <a
-                      class="wfp--link"
-                      href="#"
-                    >
+                    <span>
                       footer.releaseNotes
-                    </a>
+                    </span>
                   </li>
                 </ul>
               </div>
@@ -101,10 +95,7 @@ exports[`Footer > should match snapshot 1`] = `
                   <li
                     class="_footerListItem_9523f5"
                   >
-                    <a
-                      class="wfp--link"
-                      href="#"
-                    >
+                    <span>
                       <svg
                         aria-hidden="true"
                         class="svg-inline--fa fa-envelope "
@@ -122,14 +113,14 @@ exports[`Footer > should match snapshot 1`] = `
                       </svg>
                        
                       footer.contactTeam
-                    </a>
+                    </span>
                   </li>
                   <li
                     class="_footerListItem_9523f5"
                   >
                     <a
                       class="wfp--link"
-                      href="#"
+                      href="/help"
                     >
                       <svg
                         aria-hidden="true"
@@ -153,12 +144,9 @@ exports[`Footer > should match snapshot 1`] = `
                   <li
                     class="_footerListItem_9523f5"
                   >
-                    <a
-                      class="wfp--link"
-                      href="#"
-                    >
+                    <span>
                       footer.serviceStatus
-                    </a>
+                    </span>
                   </li>
                 </ul>
               </div>

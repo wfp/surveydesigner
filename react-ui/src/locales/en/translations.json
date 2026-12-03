@@ -17,7 +17,8 @@
         "share": "Share",
         "previous": "Previous",
         "next": "Next",
-        "save": "Save"
+        "save": "Save",
+        "selectLanguage": "Select language"
     },
     "filters": {
         "show": "Show Filters",
@@ -96,7 +97,10 @@
         "feature5Title": "Integrated review flows",
         "feature5Text": "Support technical review and sign-off processes so questionnaires are ready before field deployment.",
         "feature6Title": "Documentation and traceability",
-        "feature6Text": "Capture context, assumptions, and versions so future teams understand how and why surveys were designed."
+        "feature6Text": "Capture context, assumptions, and versions so future teams understand how and why surveys were designed.",
+        "pauseFeatures": "Pause feature rotation",
+        "resumeFeatures": "Resume feature rotation",
+        "featureScreenshot": "{{feature}} — Survey Designer screenshot"
     },
     "modules": {
         "errors": {

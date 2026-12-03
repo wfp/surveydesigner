@@ -17,7 +17,8 @@
         "share": "Compartilhar",
         "previous": "Anterior",
         "next": "Próximo",
-        "save": "Salvar"
+        "save": "Salvar",
+        "selectLanguage": "Selecionar idioma"
     },
     "filters": {
         "show": "Mostrar filtros",
@@ -96,7 +97,10 @@
         "feature5Title": "Fluxos de revisão integrados",
         "feature5Text": "Dê suporte a processos de revisão técnica e aprovação para que os questionários estejam prontos antes do trabalho de campo.",
         "feature6Title": "Documentação e rastreabilidade",
-        "feature6Text": "Registre contexto, premissas e versões para que equipes futuras entendam como e por que as pesquisas foram criadas."
+        "feature6Text": "Registre contexto, premissas e versões para que equipes futuras entendam como e por que as pesquisas foram criadas.",
+        "pauseFeatures": "Pausar a rotação de funcionalidades",
+        "resumeFeatures": "Retomar a rotação de funcionalidades",
+        "featureScreenshot": "{{feature}} — captura de ecrã do Survey Designer"
     },
     "modules": {
         "errors": {

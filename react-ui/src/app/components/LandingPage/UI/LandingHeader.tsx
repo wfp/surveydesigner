@@ -16,7 +16,7 @@ export function LandingHeader() {
           {t("landingPage.wfp")} | {t("landingPage.title")}
         </NavLink>
         <nav className={styles.navLinks}>
-          <Link href="#about" className={styles.navLink}>
+          <Link href="#overview" className={styles.navLink}>
             {t("landingPage.navOverview")}
           </Link>
           <Link href="#about" className={styles.navLink}>

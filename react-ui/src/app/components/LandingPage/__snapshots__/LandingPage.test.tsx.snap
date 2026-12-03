@@ -26,7 +26,7 @@ exports[`LandingPage > should match snapshot 1`] = `
         >
           <a
             class="wfp--link _navLink_4eda0b"
-            href="#about"
+            href="#overview"
           >
             landingPage.navOverview
           </a>
@@ -46,8 +46,9 @@ exports[`LandingPage > should match snapshot 1`] = `
             <button
               aria-expanded="false"
               aria-haspopup="listbox"
-              aria-label="Select language"
+              aria-label="actions.selectLanguage"
               class="wfp--btn wfp--btn--sm wfp--btn--ghost"
+              id=":r1:"
               type="button"
             >
               <span
@@ -117,6 +118,7 @@ exports[`LandingPage > should match snapshot 1`] = `
     </header>
     <section
       class="_hero_4eda0b"
+      id="overview"
     >
       <div
         class="_heroInner_4eda0b"
@@ -236,6 +238,8 @@ exports[`LandingPage > should match snapshot 1`] = `
       class="_mainContent_4eda0b"
     >
       <section
+        aria-labelledby="landing-features-title"
+        aria-roledescription="carousel"
         class="_section_4eda0b"
         id="about"
       >
@@ -247,6 +251,7 @@ exports[`LandingPage > should match snapshot 1`] = `
           >
             <h2
               class="_sectionTitle_4eda0b"
+              id="landing-features-title"
             >
               landingPage.featuresTitle
             </h2>
@@ -255,6 +260,27 @@ exports[`LandingPage > should match snapshot 1`] = `
             >
               landingPage.featuresIntro
             </p>
+            <button
+              class="_rotationButton_4eda0b"
+              type="button"
+            >
+              <svg
+                aria-hidden="true"
+                class="svg-inline--fa fa-pause "
+                data-icon="pause"
+                data-prefix="fas"
+                focusable="false"
+                role="img"
+                viewBox="0 0 320 512"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <path
+                  d="M48 64C21.5 64 0 85.5 0 112L0 400c0 26.5 21.5 48 48 48l32 0c26.5 0 48-21.5 48-48l0-288c0-26.5-21.5-48-48-48L48 64zm192 0c-26.5 0-48 21.5-48 48l0 288c0 26.5 21.5 48 48 48l32 0c26.5 0 48-21.5 48-48l0-288c0-26.5-21.5-48-48-48l-32 0z"
+                  fill="currentColor"
+                />
+              </svg>
+              landingPage.pauseFeatures
+            </button>
             <div
               aria-label="landingPage.featuresTitle"
               class="_featuresGrid_4eda0b"
@@ -503,7 +529,8 @@ exports[`LandingPage > should match snapshot 1`] = `
             </div>
           </div>
           <div
-            aria-live="polite"
+            aria-atomic="true"
+            aria-live="off"
             class="_sectionVisual_4eda0b"
           >
             <button
@@ -512,7 +539,7 @@ exports[`LandingPage > should match snapshot 1`] = `
               type="button"
             >
               <img
-                alt="landingPage.feature1Title - Survey Designer Screenshot"
+                alt="landingPage.featureScreenshot"
                 class="_screenshot_4eda0b"
                 src="img/home_page_screen.png"
               />
@@ -627,7 +654,7 @@ exports[`LandingPage > should match snapshot 1`] = `
                 <h3
                   class="_footerHeading_9523f5"
                 >
-                  Survey Designer
+                  landingPage.title
                 </h3>
                 <p
                   class="_footerText_9523f5"
@@ -649,7 +676,7 @@ exports[`LandingPage > should match snapshot 1`] = `
                   >
                     <a
                       class="wfp--link"
-                      href="#about"
+                      href="/#overview"
                     >
                       <svg
                         aria-hidden="true"
@@ -673,22 +700,16 @@ exports[`LandingPage > should match snapshot 1`] = `
                   <li
                     class="_footerListItem_9523f5"
                   >
-                    <a
-                      class="wfp--link"
-                      href="#"
-                    >
+                    <span>
                       footer.documentation
-                    </a>
+                    </span>
                   </li>
                   <li
                     class="_footerListItem_9523f5"
                   >
-                    <a
-                      class="wfp--link"
-                      href="#"
-                    >
+                    <span>
                       footer.releaseNotes
-                    </a>
+                    </span>
                   </li>
                 </ul>
               </div>
@@ -704,10 +725,7 @@ exports[`LandingPage > should match snapshot 1`] = `
                   <li
                     class="_footerListItem_9523f5"
                   >
-                    <a
-                      class="wfp--link"
-                      href="#"
-                    >
+                    <span>
                       <svg
                         aria-hidden="true"
                         class="svg-inline--fa fa-envelope "
@@ -725,14 +743,14 @@ exports[`LandingPage > should match snapshot 1`] = `
                       </svg>
                        
                       footer.contactTeam
-                    </a>
+                    </span>
                   </li>
                   <li
                     class="_footerListItem_9523f5"
                   >
                     <a
                       class="wfp--link"
-                      href="#"
+                      href="/help"
                     >
                       <svg
                         aria-hidden="true"
@@ -756,12 +774,9 @@ exports[`LandingPage > should match snapshot 1`] = `
                   <li
                     class="_footerListItem_9523f5"
                   >
-                    <a
-                      class="wfp--link"
-                      href="#"
-                    >
+                    <span>
                       footer.serviceStatus
-                    </a>
+                    </span>
                   </li>
                 </ul>
               </div>

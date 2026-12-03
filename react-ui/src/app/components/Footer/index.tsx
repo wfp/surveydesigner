@@ -20,7 +20,7 @@ function Footer() {
       <WFPFooter pageWidth="full">
         <div className={styles.footerInner}>
           <div>
-            <h3 className={styles.footerHeading}>Survey Designer</h3>
+            <h3 className={styles.footerHeading}>{t("landingPage.title")}</h3>
             <p className={styles.footerText}>{t("footer.description")}</p>
           </div>
           <div>
@@ -29,15 +29,15 @@ function Footer() {
             </h3>
             <ul className={styles.footerList}>
               <li className={styles.footerListItem}>
-                <Link href="#about">
+                <Link href="/#overview">
                   <FontAwesomeIcon icon={faBook} /> {t("footer.overview")}
                 </Link>
               </li>
               <li className={styles.footerListItem}>
-                <Link href="#">{t("footer.documentation")}</Link>
+                <span>{t("footer.documentation")}</span>
               </li>
               <li className={styles.footerListItem}>
-                <Link href="#">{t("footer.releaseNotes")}</Link>
+                <span>{t("footer.releaseNotes")}</span>
               </li>
             </ul>
           </div>
@@ -47,18 +47,18 @@ function Footer() {
             </h3>
             <ul className={styles.footerList}>
               <li className={styles.footerListItem}>
-                <Link href="#">
+                <span>
                   <FontAwesomeIcon icon={faEnvelope} />{" "}
                   {t("footer.contactTeam")}
-                </Link>
+                </span>
               </li>
               <li className={styles.footerListItem}>
-                <Link href="#">
+                <Link href="/help">
                   <FontAwesomeIcon icon={faCircleQuestion} /> {t("footer.faq")}
                 </Link>
               </li>
               <li className={styles.footerListItem}>
-                <Link href="#">{t("footer.serviceStatus")}</Link>
+                <span>{t("footer.serviceStatus")}</span>
               </li>
             </ul>
           </div>
