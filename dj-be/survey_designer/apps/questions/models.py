@@ -683,6 +683,8 @@ class Choice(UserTrackingMixin, TimestampMixin, SoftDeleteMixin):
         max_length=255,
     )
     label = models.TextField()
+    external_id = models.CharField("ID", blank=True, default="")
+    prefix = models.CharField(blank=True, default="")
     choice_filter_name = models.ForeignKey(
         "self",
         related_name="choice_filter_names",
