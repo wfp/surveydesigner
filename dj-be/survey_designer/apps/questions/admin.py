@@ -3,34 +3,42 @@ from functools import update_wrapper
 
 import nested_admin
 from adminsortable2.admin import SortableAdminMixin
-from core.admin import AdminUserTrackingMixin, FormFieldOverridesMixin
+from core.admin import (
+    AdminUserTrackingMixin,
+    CollationSafeSearchAdminMixin,
+    FormFieldOverridesMixin,
+    SafeDynamicRawIDMixin,
+)
 from core.forms import TranslationForm
 from core.utils import get_model_admin_base_url
+from dal import autocomplete
 from django.contrib import admin, messages
-from django.contrib.admin.options import IS_POPUP_VAR
+from django.contrib.admin.options import IS_POPUP_VAR, TO_FIELD_VAR
 from django.contrib.postgres.aggregates import ArrayAgg
-from django.core.exceptions import ValidationError
+from django.core import signing
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import models
-from django.db.models import Count, OuterRef, Subquery
+from django.db.models import Count, OuterRef, Q, Subquery, Value
 from django.db.models.functions import Coalesce
 from django.forms.models import BaseInlineFormSet
 from django.http import HttpResponse, HttpResponseRedirect
 from django.shortcuts import redirect, reverse
 from django.templatetags.static import static
+from django.urls import reverse_lazy
 from django.utils.html import format_html, format_html_join
 from django.utils.translation import ngettext
 from django.views.generic import RedirectView
-from dynamic_raw_id.admin import DynamicRawIDMixin
 from modules.models import Indicator, Module, Submodule
 from organization.mixins import (
     ChangeFormOrganizationsDisplayMixin,
     ObjectPermissionMixin,
+    OrganizationOwnedParentFieldMixin,
     RequestUserFormMixin,
-    RestrictedVisibilityFieldMixin,
 )
 from questions.admin_filters import (
     ChoiceListFilter,
     ParentSuffixListFilter,
+    QuestionChoiceFileFilter,
     QuestionChoiceFilter,
     QuestionIndicatorFilter,
     QuestionLevelFilter,
@@ -49,6 +57,8 @@ from questions.forms import (
     CalculationAdminModelForm,
     ChoiceGroupFileAdminModelForm,
     NestedSuffixForm,
+    PulldataFileAdminForm,
+    RepeatSectionAdminModelForm,
     RootQuestionAdminModelForm,
     SubQuestionAdminModelForm,
     SubQuestionProxyForm,
@@ -63,6 +73,7 @@ from questions.models import (
     ChoiceGroupFile,
     ChoiceTranslation,
     NestedSuffix,
+    PulldataFile,
     RecallPeriod,
     RepeatSection,
     RepeatSectionTranslation,
@@ -75,7 +86,12 @@ from questions.models import (
     SubQuestionTranslation,
     Suffix,
 )
+from questions.recall_period_ordering import (
+    order_recall_period_queryset,
+    recall_period_ordering_expression,
+)
 from questions.services import QuestionsExport
+from questions.services.expression_scope import sync_expression_dependencies
 from questions.views import BaseQuestionAutocomplete
 
 
@@ -209,7 +225,26 @@ class SubQuestionConstraintMessageTranslationInline(
     form = TranslationForm
 
 
+class PulldataFilesFieldMixin:
+    """Show pull data files as a searchable select; the admin keeps its "+"."""
+
+    def formfield_for_manytomany(self, db_field, request=None, **kwargs):
+        if db_field.name == "pulldata_files":
+            kwargs["widget"] = autocomplete.ModelSelect2Multiple(
+                url="v1:pulldata-file-autocomplete",
+                attrs={
+                    "data-placeholder": "Search uploaded CSV files",
+                    # pulldata_status.js shows each file's status from here.
+                    "data-pulldata-status-url": reverse_lazy("pulldata-status"),
+                },
+            )
+            # Skips the admin's "Hold down Control" hint, which select2 doesn't need.
+            return db_field.formfield(**kwargs)
+        return super().formfield_for_manytomany(db_field, request, **kwargs)
+
+
 class SubQuestionInline(
+    PulldataFilesFieldMixin,
     ObjectPermissionMixin,
     FormFieldOverridesMixin,
     nested_admin.NestedStackedInline,
@@ -231,11 +266,15 @@ class SubQuestionInline(
         "relevant_dependencies",
         "choice_filter_dependencies",
         "calculation_dependencies",
+        "required_dependencies",
+        "read_only_dependencies",
+        "default_dependencies",
     )
 
 
 @admin.register(ChoiceGroup)
 class ChoiceGroupAdmin(
+    CollationSafeSearchAdminMixin,
     ObjectPermissionMixin,
     ChangeFormOrganizationsDisplayMixin,
     AdminUserTrackingMixin,
@@ -254,6 +293,9 @@ class ChoiceGroupAdmin(
     )
     inlines = (ChoiceInline,)
     search_fields = ("name",)
+
+    class Media:
+        js = [static("js/admin/jquery-bridge.js")]
 
     def get_queryset(self, request):
         queryset = super().get_queryset(request)
@@ -321,6 +363,7 @@ class ChoiceGroupAdmin(
 
 @admin.register(ChoiceGroupFile)
 class ChoiceGroupFileAdmin(
+    CollationSafeSearchAdminMixin,
     ObjectPermissionMixin,
     AdminUserTrackingMixin,
     FormFieldOverridesMixin,
@@ -344,18 +387,25 @@ class ChoiceGroupFileAdmin(
         queryset = super().get_queryset(request)
 
         question_count = (
-            self.model.objects.filter(id=OuterRef("id"))
-            .annotate(
-                question_count=(
-                    Count("root_questions", distinct=True)
-                    + Count("suffixes__sub_questions", distinct=True)
-                    + Count("suffixes__sub_questions_as_second", distinct=True)
-                )
+            BaseQuestion.objects.filter(
+                Q(root_question__choices_file=OuterRef("pk"))
+                | Q(sub_question__suffix__choices_file=OuterRef("pk"))
+                | Q(sub_question__suffix_2__choices_file=OuterRef("pk"))
             )
-            .values("question_count")[:1]
+            .order_by()
+            .annotate(group_marker=Value(1))
+            .values("group_marker")
+            .annotate(count=Count("pk", distinct=True))
+            .values("count")[:1]
         )
 
-        return queryset.annotate(question_count=Subquery(question_count))
+        return queryset.annotate(
+            question_count=Coalesce(
+                Subquery(question_count),
+                0,
+                output_field=models.IntegerField(),
+            )
+        )
 
     @admin.display(
         description="Number of Questions",
@@ -365,7 +415,7 @@ class ChoiceGroupFileAdmin(
         if not obj.id:
             return "-"
         question_count = getattr(obj, "question_count", "-")
-        query_params = f"?choice_file_filter={obj.id}"
+        query_params = f"?{QuestionChoiceFileFilter.parameter_name}={obj.id}"
         url = get_model_admin_base_url(BaseQuestion, "_changelist") + query_params
         on_click = f"window.open('{url}', 'popup', 'width=1200,height=600')"
         return format_html(
@@ -379,17 +429,124 @@ class ChoiceGroupFileAdmin(
         super().save_model(request, obj, form, change)
 
 
+@admin.register(PulldataFile)
+class PulldataFileAdmin(
+    ObjectPermissionMixin,
+    AdminUserTrackingMixin,
+    FormFieldOverridesMixin,
+    admin.ModelAdmin,
+):
+    form = PulldataFileAdminForm
+    change_form_template = "admin/questions/pulldatafile/change_form.html"
+    list_display = (
+        "filename",
+        "columns",
+        "description",
+        "id",
+        "modified_by",
+        "modified_on",
+    )
+    readonly_fields = ("columns",)
+    search_fields = ("file", "description")
+
+    duplicate_token_salt = "questions.pulldatafile.duplicate"
+
+    def _verified_existing_upload(self, request):
+        """Return an explicitly selected asset whose signed token is exact."""
+
+        token = request.POST.get("_pulldata_duplicate_token")
+        if request.POST.get("_use_existing") != "1" or not token:
+            return None
+        try:
+            payload = signing.loads(token, salt=self.duplicate_token_salt, max_age=600)
+            if payload.get("user") != request.user.pk:
+                return None
+            candidate_id = int(payload["pk"])
+            digest = str(payload["sha256"])
+        except (TypeError, ValueError, KeyError, signing.BadSignature):
+            return None
+        candidate = self.get_queryset(request).filter(pk=candidate_id).first()
+        if (
+            candidate is None
+            or not self.has_add_permission(request)
+            or not self.has_view_permission(request, candidate)
+        ):
+            return None
+
+        from questions.services.pulldata import pulldata_file_digest
+
+        candidate_digest = candidate.sha256 or pulldata_file_digest(candidate)
+        if candidate_digest != digest:
+            return None
+        if not candidate.sha256:
+            updated = PulldataFile.objects.filter(
+                pk=candidate.pk,
+                file=str(candidate.file.name or ""),
+                sha256="",
+            ).update(sha256=digest)
+            if not updated:
+                candidate.refresh_from_db()
+                if candidate.sha256 != digest:
+                    return None
+            else:
+                candidate.sha256 = digest
+        return candidate
+
+    def _use_existing_response(self, request, obj):
+        if IS_POPUP_VAR in request.POST:
+            to_field = request.POST.get(TO_FIELD_VAR)
+            if to_field and str(to_field) != obj._meta.pk.attname:
+                raise PermissionDenied
+            return self.response_add(request, obj)
+        self.message_user(
+            request,
+            f"Using existing pull data file '{obj.filename}' (asset #{obj.pk}).",
+            messages.SUCCESS,
+        )
+        return redirect(
+            reverse(
+                "admin:%s_%s_change" % (obj._meta.app_label, obj._meta.model_name),
+                args=(obj.pk,),
+            )
+        )
+
+    def add_view(self, request, form_url="", extra_context=None):
+        if request.method == "POST":
+            existing = self._verified_existing_upload(request)
+            if existing is not None:
+                return self._use_existing_response(request, existing)
+        return super().add_view(request, form_url, extra_context)
+
+    def render_change_form(
+        self, request, context, add=False, change=False, form_url="", obj=None
+    ):
+        duplicate = getattr(context["adminform"].form, "duplicate_file", None)
+        if duplicate is not None:
+            context["pulldata_duplicate_token"] = signing.dumps(
+                {
+                    "pk": duplicate.pk,
+                    "sha256": duplicate.sha256,
+                    "user": request.user.pk,
+                },
+                salt=self.duplicate_token_salt,
+            )
+        return super().render_change_form(request, context, add, change, form_url, obj)
+
+
 @admin.register(RootQuestion)
 class RootQuestionAdmin(
-    RestrictedVisibilityFieldMixin,
+    PulldataFilesFieldMixin,
+    CollationSafeSearchAdminMixin,
+    OrganizationOwnedParentFieldMixin,
     ObjectPermissionMixin,
     ChangeFormOrganizationsDisplayMixin,
     RequestUserFormMixin,
     AdminUserTrackingMixin,
-    DynamicRawIDMixin,
+    SafeDynamicRawIDMixin,
     FormFieldOverridesMixin,
     nested_admin.NestedModelAdmin,
 ):
+    organization_owned_parent_fields = ["submodule"]
     form = RootQuestionAdminModelForm
     exclude = ("created_by", "updated_by")
     list_display = (
@@ -401,7 +558,6 @@ class RootQuestionAdmin(
         "modified_by",
         "modified_on",
     )
-    restricted_visibility_fields = ["submodule"]
     dynamic_raw_id_fields = ("submodule",)
     # autocomplete_fields = ("choices",)
     inlines = (
@@ -431,6 +587,7 @@ class RootQuestionAdmin(
                     "description",
                     "type",
                     "calculation",
+                    "pulldata_files",
                     "choices",
                     "choices_file",
                     "label",
@@ -453,37 +610,21 @@ class RootQuestionAdmin(
     )
 
     class Media:
-        css = {"all": (static("js/tribute/tribute.css"),)}
-        js = [static("js/tribute/tribute.js"), static("js/admin/question.js")]
+        css = {
+            "all": (
+                static("js/tribute/tribute.css"),
+                static("css/admin/pulldata_status.css"),
+            )
+        }
+        js = [
+            static("js/tribute/tribute.js"),
+            static("js/admin/question.js"),
+            static("js/admin/pulldata_status.js"),
+        ]
 
     def save_model(self, request, obj, form, change):
         super().save_model(request, obj, form, change)
-        if obj.constraint:
-            names = BaseQuestion.get_question_names(obj.constraint)
-            base_questions = BaseQuestion.get_base_questions(names)
-            obj.constraint_dependencies.set(question.id for question in base_questions)
-        else:
-            obj.constraint_dependencies.clear()
-        if obj.relevant:
-            names = BaseQuestion.get_question_names(obj.relevant)
-            base_questions = BaseQuestion.get_base_questions(names)
-            obj.relevant_dependencies.set(question.id for question in base_questions)
-        else:
-            obj.relevant_dependencies.clear()
-        if obj.choice_filter:
-            names = BaseQuestion.get_question_names(obj.choice_filter)
-            base_questions = BaseQuestion.get_base_questions(names)
-            obj.choice_filter_dependencies.set(
-                question.id for question in base_questions
-            )
-        else:
-            obj.choice_filter_dependencies.clear()
-        if obj.calculation:
-            names = BaseQuestion.get_question_names(obj.calculation)
-            base_questions = BaseQuestion.get_base_questions(names)
-            obj.calculation_dependencies.set(question.id for question in base_questions)
-        else:
-            obj.calculation_dependencies.clear()
+        sync_expression_dependencies(obj)
 
         repeat_sections = form.cleaned_data.get("repeat_sections", [])
         indicators = form.cleaned_data.get("indicators", [])
@@ -510,6 +651,15 @@ class RootQuestionAdmin(
 
         for indicator in current_indicators:
             indicator.questions.remove(base_question)
+
+    def save_related(self, request, form, formsets, change):
+        super().save_related(request, form, formsets, change)
+        for formset in formsets:
+            if formset.model is not SubQuestion:
+                continue
+            changed = [sub_question for sub_question, _ in formset.changed_objects]
+            for sub_question in [*formset.new_objects, *changed]:
+                sync_expression_dependencies(sub_question)
 
     def get_model_perms(self, request):
         """Hide model from Admin index"""
@@ -597,7 +747,10 @@ class RootQuestionAdmin(
 
 @admin.register(RecallPeriod)
 class RecallPeriodAdmin(
-    AdminUserTrackingMixin, FormFieldOverridesMixin, admin.ModelAdmin
+    CollationSafeSearchAdminMixin,
+    AdminUserTrackingMixin,
+    FormFieldOverridesMixin,
+    admin.ModelAdmin,
 ):
     exclude = ("created_by", "updated_by")
     list_display = (
@@ -609,10 +762,15 @@ class RecallPeriodAdmin(
     )
     search_fields = ("name", "description")
 
+    def get_ordering(self, request):
+        return (recall_period_ordering_expression("name"), "pk")
+
     def get_queryset(self, request):
         queryset = super().get_queryset(request)
-        return queryset.annotate(
-            question_count=models.Count("sub_questions__root_question")
+        return order_recall_period_queryset(
+            queryset.annotate(
+                question_count=models.Count("sub_questions__root_question")
+            )
         )
 
     def has_change_permission(self, request, obj=None):
@@ -643,6 +801,7 @@ class RecallPeriodAdmin(
 
 @admin.register(Suffix)
 class SuffixAdmin(
+    CollationSafeSearchAdminMixin,
     ObjectPermissionMixin,
     ChangeFormOrganizationsDisplayMixin,
     AdminUserTrackingMixin,
@@ -736,13 +895,17 @@ class SuffixAdmin(
 
 @admin.register(SubQuestion)
 class SubQuestionAdmin(
+    PulldataFilesFieldMixin,
+    CollationSafeSearchAdminMixin,
+    OrganizationOwnedParentFieldMixin,
     ObjectPermissionMixin,
     ChangeFormOrganizationsDisplayMixin,
     AdminUserTrackingMixin,
-    DynamicRawIDMixin,
+    SafeDynamicRawIDMixin,
     FormFieldOverridesMixin,
     nested_admin.NestedModelAdmin,
 ):
+    organization_owned_parent_fields = ["root_question"]
     exclude = (
         "created_by",
         "updated_by",
@@ -751,6 +914,9 @@ class SubQuestionAdmin(
         "relevant_dependencies",
         "choice_filter_dependencies",
         "calculation_dependencies",
+        "required_dependencies",
+        "read_only_dependencies",
+        "default_dependencies",
     )
     form = SubQuestionAdminModelForm
     list_display = (
@@ -776,41 +942,21 @@ class SubQuestionAdmin(
     search_fields = ("name", "label", "description")
 
     class Media:
-        css = {"all": (static("js/tribute/tribute.css"),)}
+        css = {
+            "all": (
+                static("js/tribute/tribute.css"),
+                static("css/admin/pulldata_status.css"),
+            )
+        }
         js = [
             static("js/tribute/tribute.js"),
             static("js/admin/sub-question-edit.js"),
+            static("js/admin/pulldata_status.js"),
         ]
 
     def save_model(self, request, obj, form, change):
         super().save_model(request, obj, form, change)
-
-        if obj.constraint:
-            names = BaseQuestion.get_question_names(obj.constraint)
-            base_questions = BaseQuestion.get_base_questions(names)
-            obj.constraint_dependencies.set(question.id for question in base_questions)
-        else:
-            obj.constraint_dependencies.clear()
-        if obj.relevant:
-            names = BaseQuestion.get_question_names(obj.relevant)
-            base_questions = BaseQuestion.get_base_questions(names)
-            obj.relevant_dependencies.set(question.id for question in base_questions)
-        else:
-            obj.relevant_dependencies.clear()
-        if obj.choice_filter:
-            names = BaseQuestion.get_question_names(obj.choice_filter)
-            base_questions = BaseQuestion.get_base_questions(names)
-            obj.choice_filter_dependencies.set(
-                question.id for question in base_questions
-            )
-        else:
-            obj.choice_filter_dependencies.clear()
-        if obj.calculation:
-            names = BaseQuestion.get_question_names(obj.calculation)
-            base_questions = BaseQuestion.get_base_questions(names)
-            obj.calculation_dependencies.set(question.id for question in base_questions)
-        else:
-            obj.calculation_dependencies.clear()
+        sync_expression_dependencies(obj)
         repeat_sections = form.cleaned_data.get("repeat_sections", [])
         indicators = form.cleaned_data.get("indicators", [])
         base_question = obj.base_question
@@ -881,7 +1027,7 @@ class SubQuestionAdmin(
 
     @admin.display(
         description="Recall Period",
-        ordering="recall_period__name",
+        ordering=recall_period_ordering_expression("recall_period__name"),
     )
     def recall_period_url(self, obj):
         if not obj.recall_period_id:
@@ -906,7 +1052,12 @@ class SubQuestionAdmin(
 
 
 @admin.register(BaseQuestion)
-class BaseQuestionAdmin(SortableAdminMixin, admin.ModelAdmin):
+class BaseQuestionAdmin(
+    CollationSafeSearchAdminMixin,
+    ObjectPermissionMixin,
+    SortableAdminMixin,
+    admin.ModelAdmin,
+):
     list_display = (
         "name",
         "description_display",
@@ -938,6 +1089,7 @@ class BaseQuestionAdmin(SortableAdminMixin, admin.ModelAdmin):
         QuestionSubmoduleFilter,
         QuestionModuleFilter,
         QuestionChoiceFilter,
+        QuestionChoiceFileFilter,
         QuestionSuffixFilter,
         QuestionSuffix2Filter,
         QuestionRecallPeriodFilter,
@@ -988,7 +1140,7 @@ class BaseQuestionAdmin(SortableAdminMixin, admin.ModelAdmin):
 
     def get_list_display(self, request):
         list_display = list(super().get_list_display(request))
-        if request.user.read_only_member:
+        if request.user.read_only_member and "_reorder_" in list_display:
             list_display.remove("_reorder_")
         if IS_POPUP_VAR not in request.GET:
             # Use default rendering for popups, otherwise use our
@@ -1061,29 +1213,70 @@ class BaseQuestionAdmin(SortableAdminMixin, admin.ModelAdmin):
         ]
 
     def get_queryset(self, request):
+        submodule_prefetch = models.Prefetch(
+            "submodule",
+            queryset=Submodule.objects.select_related("module").order_by("order", "pk"),
+        )
         queryset = super().get_queryset(request)
-        return queryset.annotate(
-            sub_question_count=models.Count(
-                "root_question__sub_questions", distinct=True
-            ),
-            annotated_name=Coalesce(
-                "root_question__name",
-                "sub_question__name",
-                "repeat_section__name",
-            ),
-            annotated_date_updated=Coalesce(
-                "root_question__date_updated",
-                "sub_question__date_updated",
-                "repeat_section__date_updated",
-            ),
-            organizations=ArrayAgg(
-                Coalesce(
-                    "root_question__submodule__module__organizations__name",
-                    "sub_question__root_question__submodule__module__organizations__name",
+        return (
+            queryset.select_related(
+                "root_question",
+                "root_question__updated_by",
+                "sub_question",
+                "sub_question__updated_by",
+                "sub_question__root_question",
+                "sub_question__suffix",
+                "sub_question__suffix_2",
+                "repeat_section",
+                "repeat_section__updated_by",
+            )
+            .prefetch_related(
+                models.Prefetch(
+                    "root_question__submodule", queryset=submodule_prefetch.queryset
                 ),
-                distinct=True,
-            ),
-        ).reverse()
+                models.Prefetch(
+                    "sub_question__root_question__submodule",
+                    queryset=submodule_prefetch.queryset,
+                ),
+                models.Prefetch(
+                    "repeat_section__submodule",
+                    queryset=submodule_prefetch.queryset,
+                ),
+            )
+            .annotate(
+                sub_question_count=models.Count(
+                    "root_question__sub_questions", distinct=True
+                ),
+                annotated_name=Coalesce(
+                    "root_question__name",
+                    "sub_question__name",
+                    "repeat_section__name",
+                ),
+                annotated_date_updated=Coalesce(
+                    "root_question__date_updated",
+                    "sub_question__date_updated",
+                    "repeat_section__date_updated",
+                ),
+                organizations=ArrayAgg(
+                    Coalesce(
+                        "root_question__submodule__module__organizations__name",
+                        "sub_question__root_question__submodule__module__organizations__name",
+                    ),
+                    distinct=True,
+                ),
+            )
+            .order_by("order", "pk")
+        )
+
+    def _get_related_submodules(self, obj):
+        if obj.repeat_section_id:
+            return list(obj.repeat_section.submodule.all())
+
+        root_question = obj.real_root_question
+        if not root_question:
+            return []
+
+        return list(root_question.submodule.all())
 
     def get_search_results(self, request, queryset, search_term):
         queryset, use_distinct = super().get_search_results(
@@ -1133,34 +1326,37 @@ class BaseQuestionAdmin(SortableAdminMixin, admin.ModelAdmin):
 
     @admin.display(description="Modules")
     def module_display(self, obj):
-        root_question = obj.real_root_question or obj.repeat_section
-        if not root_question or not root_question.submodule.count():
+        submodules = self._get_related_submodules(obj)
+        if not submodules:
             return "-"
 
-        module_ids = root_question.submodule.values_list("module", flat=True)
+        modules = {}
+        for submodule in submodules:
+            if submodule.module_id:
+                modules[submodule.module_id] = submodule.module
 
         return format_html_join(
             ",\n",
             "<a href='{}' target='_blank'>{}</a>",
             (
                 (get_model_admin_base_url(Module, "_change", [m.id]), m.label)
-                for m in Module.objects.filter(id__in=module_ids)
+                for m in modules.values()
             ),
         )
 
     @admin.display(description="Submodules")
     def submodule_display(self, obj):
-        root_question = obj.real_root_question or obj.repeat_section
-        if not root_question or not root_question.submodule.count():
+        submodules = self._get_related_submodules(obj)
+        if not submodules:
             return "-"
 
         return format_html_join(
             ",\n",
             "<a href='{}' target='_blank'>{}</a>",
-            (
+            [
                 (get_model_admin_base_url(Submodule, "_change", [s.id]), s.label)
-                for s in root_question.submodule.all()
-            ),
+                for s in submodules
+            ],
         )
 
     @admin.display(
@@ -1310,7 +1506,7 @@ class BaseQuestionAdmin(SortableAdminMixin, admin.ModelAdmin):
         url = f"{reverse('relevant')}?ids={','.join(str(id_) for id_ in ids)}"
         return HttpResponseRedirect(url)
 
-    @admin.action(description="Export as XLS")
+    @admin.action(description="Export as XLS", permissions=("view",))
     def export_action(self, request, queryset):
         q_export = QuestionsExport()
         queryset = q_export.get_optimized_base_question_qs(queryset)
@@ -1326,6 +1522,7 @@ class BaseQuestionAdmin(SortableAdminMixin, admin.ModelAdmin):
 
 @admin.register(Calculation)
 class CalculationAdmin(
+    CollationSafeSearchAdminMixin,
     ObjectPermissionMixin,
     ChangeFormOrganizationsDisplayMixin,
     AdminUserTrackingMixin,
@@ -1365,11 +1562,11 @@ class CalculationAdmin(
 
     def save_model(self, request, obj, form, change):
         super().save_model(request, obj, form, change)
-        obj.set_related_questions()
+        sync_expression_dependencies(obj)
 
 
 @admin.register(NestedSuffix)
-class NestedSuffixAdmin(admin.ModelAdmin):
+class NestedSuffixAdmin(RequestUserFormMixin, ObjectPermissionMixin, admin.ModelAdmin):
     exclude = (
         "created_by",
         "updated_by",
@@ -1420,7 +1617,9 @@ class SubQuestionProxyTranslationInline(FormFieldOverridesMixin, admin.TabularIn
 
 
 @admin.register(SubQuestionProxy)
-class SubQuestionProxyAdmin(admin.ModelAdmin, RequestUserFormMixin):
+class SubQuestionProxyAdmin(
+    RequestUserFormMixin, ObjectPermissionMixin, admin.ModelAdmin
+):
     form = SubQuestionProxyForm
     exclude = (
         "created_by",
@@ -1432,6 +1631,9 @@ class SubQuestionProxyAdmin(admin.ModelAdmin, RequestUserFormMixin):
         "constraint_dependencies",
         "choice_filter_dependencies",
         "calculation_dependencies",
+        "required_dependencies",
+        "read_only_dependencies",
+        "default_dependencies",
     )
     # autocomplete_fields = ("suffix", "suffix_2", "recall_period")
     inlines = (SubQuestionProxyTranslationInline,)
@@ -1446,8 +1648,17 @@ class SubQuestionProxyAdmin(admin.ModelAdmin, RequestUserFormMixin):
     def save_model(self, request, obj, form, change):
         pass
 
+    def save_form(self, request, form, change):
+        form.user = request.user
+        saved_object = form.save(commit=False)
+        form.sub_questions_created, form.root_questions = saved_object
+        return saved_object
+
     def _create_translations(self, sub_questions, translation_data):
         translations = {}
+        if not sub_questions:
+            return translations
+
         for sub_question in sub_questions:
             translations[sub_question] = []
             for data in translation_data:
@@ -1465,7 +1676,8 @@ class SubQuestionProxyAdmin(admin.ModelAdmin, RequestUserFormMixin):
         for formset in formsets:
             if isinstance(formset, SubQuestionProxyTranslationFormset):
                 translation_map = self._create_translations(
-                    formset._sub_questions, formset.cleaned_data
+                    getattr(form, "sub_questions_created", formset._sub_questions),
+                    formset.cleaned_data,
                 )
                 formset._created_translations = translation_map
 
@@ -1513,13 +1725,17 @@ class SubQuestionProxyAdmin(admin.ModelAdmin, RequestUserFormMixin):
 
 @admin.register(RepeatSection)
 class RepeatSectionAdmin(
+    CollationSafeSearchAdminMixin,
+    OrganizationOwnedParentFieldMixin,
     ObjectPermissionMixin,
     ChangeFormOrganizationsDisplayMixin,
     AdminUserTrackingMixin,
-    DynamicRawIDMixin,
+    SafeDynamicRawIDMixin,
     FormFieldOverridesMixin,
     nested_admin.NestedModelAdmin,
 ):
+    organization_owned_parent_fields = ["submodule"]
+    form = RepeatSectionAdminModelForm
     exclude = (
         "created_by",
         "updated_by",
@@ -1533,25 +1749,39 @@ class RepeatSectionAdmin(
         "modified_by",
         "modified_on",
     )
-    # autocomplete_fields = ("questions",)
+    autocomplete_fields = ("questions",)
     dynamic_raw_id_fields = ("submodule",)
     search_fields = ("name", "label", "description")
     inlines = (RepeatSectionTranslationInline,)
-    filter_horizontal = ("questions",)
 
     class Media:
         css = {"all": (static("js/tribute/tribute.css"),)}
         js = [static("js/tribute/tribute.js"), static("js/admin/repeat_section.js")]
 
+    def get_queryset(self, request):
+        queryset = super().get_queryset(request)
+        return queryset.select_related("updated_by").prefetch_related(
+            models.Prefetch(
+                "submodule",
+                queryset=Submodule.objects.select_related("module").order_by(
+                    "order",
+                    "pk",
+                ),
+            )
+        )
+
+    def formfield_for_manytomany(self, db_field, request=None, **kwargs):
+        if db_field.name == "questions":
+            kwargs["queryset"] = BaseQuestion.objects.select_related(
+                "root_question",
+                "sub_question",
+                "repeat_section",
+            )
+        return super().formfield_for_manytomany(db_field, request, **kwargs)
+
     def save_model(self, request, obj, form, change):
         super().save_model(request, obj, form, change)
-        obj.set_repeat_count_dependencies()
-        if obj.relevant:
-            names = BaseQuestion.get_question_names(obj.relevant)
-            base_questions = BaseQuestion.get_base_questions(names)
-            obj.relevant_dependencies.set(question.id for question in base_questions)
-        else:
-            obj.relevant_dependencies.clear()
+        sync_expression_dependencies(obj)
 
     def get_search_results(self, request, queryset, search_term):
         queryset, use_distinct = super().get_search_results(
@@ -1566,7 +1796,8 @@ class RepeatSectionAdmin(
 
     @admin.display(description="Submodule")
     def submodule_display(self, obj):
-        if not obj.submodule.count():
+        submodules = list(obj.submodule.all())
+        if not submodules:
             return "-"
 
         return format_html_join(
@@ -1574,6 +1805,6 @@ class RepeatSectionAdmin(
             "<a href='{}' target='_blank'>{}</a>",
             (
                 (get_model_admin_base_url(Submodule, "_change", [s.id]), s.label)
-                for s in obj.submodule.all()
+                for s in submodules
             ),
         )

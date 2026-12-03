@@ -1,6 +1,10 @@
 import nested_admin
 from adminsortable2.admin import SortableAdminMixin
-from core.admin import AdminUserTrackingMixin
+from core.admin import (
+    AdminUserTrackingMixin,
+    CollationSafeSearchAdminMixin,
+    SafeDynamicRawIDMixin,
+)
 from core.forms import TranslationForm
 from core.utils import get_model_admin_base_url
 from django.contrib import admin, messages
@@ -12,7 +16,6 @@ from django.http import HttpResponse
 from django.shortcuts import redirect
 from django.templatetags.static import static
 from django.utils.html import format_html
-from dynamic_raw_id.admin import DynamicRawIDMixin
 from modules.admin_filters import (
     IndicatorSurveyModeFilter,
     IndicatorSurveyTypeFilter,
@@ -59,12 +62,29 @@ from organization.mixins import (
     ChangeFormOrganizationsDisplayMixin,
     FormsetRequestMixin,
     ObjectPermissionMixin,
-    RestrictedVisibilityFieldMixin,
+    OrganizationAssignmentFieldMixin,
+    OrganizationOwnedParentFieldMixin,
 )
 from organization.models import Organization
+from organization.permissions import mutable_objects_queryset
 from questions.models import BaseQuestion, RootQuestion
 from questions.services import QuestionsExport
 from surveys.models import SurveyAttribute, SurveyCategory, SurveyMode, SurveyType
+
+
+def sync_relevant_dependencies(obj):
+    if obj.relevant:
+        names = BaseQuestion.get_question_names(obj.relevant)
+        base_questions = BaseQuestion.get_base_questions(names)
+        obj.relevant_dependencies.set(question.id for question in base_questions)
+        return
+    obj.relevant_dependencies.clear()
+
+
+def get_request_cached_value(request, key, factory):
+    if not hasattr(request, key):
+        setattr(request, key, factory())
+    return getattr(request, key)
 
 
 class ModuleListFilter(admin.SimpleListFilter):
@@ -129,7 +149,7 @@ class SubmoduleTranslationInline(
 
 class SubmoduleInline(
     ObjectPermissionMixin,
-    DynamicRawIDMixin,
+    SafeDynamicRawIDMixin,
     FormFieldOverridesMixin,
     nested_admin.NestedStackedInline,
 ):
@@ -142,17 +162,17 @@ class SubmoduleInline(
 
 @admin.register(Module)
 class ModuleAdmin(
+    CollationSafeSearchAdminMixin,
     ObjectPermissionMixin,
     ChangeFormOrganizationsDisplayMixin,
     SortableAdminMixin,
     AdminUserTrackingMixin,
     FormFieldOverridesMixin,
-    DynamicRawIDMixin,
-    RestrictedVisibilityFieldMixin,
+    SafeDynamicRawIDMixin,
+    OrganizationAssignmentFieldMixin,
     nested_admin.NestedModelAdmin,
 ):
-    restricted_visibility_fields = ["organizations"]
-    exclude = ("created_by", "updated_by")
+    exclude = ("created_by", "updated_by", "relevant_dependencies")
     list_display = (
         "name",
         "label",
@@ -176,9 +196,16 @@ class ModuleAdmin(
         ModuleSurveyModeFilter,
     )
 
+    class Media:
+        css = {"all": (static("js/tribute/tribute.css"),)}
+        js = [
+            static("js/tribute/tribute.js"),
+            static("admin/relevant_autocomplete.js"),
+        ]
+
     def get_queryset(self, request):
         queryset = super().get_queryset(request)
-        return queryset.annotate(
+        return queryset.select_related("updated_by").annotate(
             module_organizations=ArrayAgg("organizations__name", distinct=True)
         )
 
@@ -192,9 +219,13 @@ class ModuleAdmin(
             return ""
         return ", ".join(obj.module_organizations)
 
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        sync_relevant_dependencies(obj)
+
     @admin.action(
         description="Export Questions as XLS",
-        permissions=("add", "change", "delete"),
+        permissions=("view",),
     )
     def export_action(self, request, queryset):
         q_export = QuestionsExport()
@@ -217,7 +248,7 @@ class ModuleAdmin(
         permissions=("add", "change"),
     )
     def add_submodule_mapping(self, request, queryset):
-        queryset = queryset.visible_for_user(request.user)
+        queryset = mutable_objects_queryset(queryset, request.user)
         ids = ",".join([str(id_) for id_ in queryset.values_list("id", flat=True)])
         url = f"{get_model_admin_base_url(SubmoduleMapping, '_add')}?module_ids={ids}"
         return redirect(url)
@@ -234,15 +265,17 @@ class SubmoduleRequiredGroupInline(
 
 @admin.register(Submodule)
 class SubmoduleAdmin(
-    RestrictedVisibilityFieldMixin,
+    CollationSafeSearchAdminMixin,
+    OrganizationOwnedParentFieldMixin,
     ObjectPermissionMixin,
     ChangeFormOrganizationsDisplayMixin,
     SortableAdminMixin,
     AdminUserTrackingMixin,
     FormFieldOverridesMixin,
-    DynamicRawIDMixin,
+    SafeDynamicRawIDMixin,
     nested_admin.NestedModelAdmin,
 ):
+    organization_owned_parent_fields = ["module"]
     exclude = ("created_by", "updated_by", "relevant_dependencies")
     list_display = (
         "name",
@@ -263,8 +296,7 @@ class SubmoduleAdmin(
         SubmoduleSurveyModeFilter,
         ModuleListFilter,
     )
-    restricted_visibility_fields = ["module"]
-    list_select_related = ("module",)
+    list_select_related = ("module", "updated_by")
     search_fields = ("label", "name", "description")
     inlines = (SubmoduleRequiredGroupInline, SubmoduleTranslationInline)
     readonly_fields = ("question_list_button",)
@@ -299,7 +331,10 @@ class SubmoduleAdmin(
 
     class Media:
         css = {"all": (static("js/tribute/tribute.css"),)}
-        js = [static("js/tribute/tribute.js"), static("js/admin/submodule.js")]
+        js = [
+            static("js/tribute/tribute.js"),
+            static("admin/relevant_autocomplete.js"),
+        ]
 
     @admin.display(description="Organizations")
     def organizations_display(self, obj):
@@ -309,23 +344,17 @@ class SubmoduleAdmin(
 
     def save_model(self, request, obj, form, change):
         super().save_model(request, obj, form, change)
-        if obj.relevant:
-            names = BaseQuestion.get_question_names(obj.relevant)
-            base_questions = BaseQuestion.get_base_questions(names)
-            obj.relevant_dependencies.set(question.id for question in base_questions)
+        sync_relevant_dependencies(obj)
 
     def get_queryset(self, request):
-        queryset = super().get_queryset(request)
+        queryset = super().get_queryset(request).select_related("module", "updated_by")
 
         queryset = queryset.annotate(
             question_count=models.Count("root_questions"),
             organizations=ArrayAgg("module__organizations__name", distinct=True),
         )
 
-        if admin.options.TO_FIELD_VAR in request.GET:
-            queryset = queryset.visible_for_user(request.user)
-
-        return queryset.order_by("order")
+        return queryset.order_by("order", "pk")
 
     @admin.display(description="Module")
     def module_display(self, obj):
@@ -354,7 +383,7 @@ class SubmoduleAdmin(
 
     @admin.action(
         description="Export Questions as XLS",
-        permissions=("add", "change", "delete"),
+        permissions=("view",),
     )
     def export_action(self, request, queryset):
         q_export = QuestionsExport()
@@ -371,6 +400,7 @@ class SubmoduleAdmin(
 
 class SubmoduleMappingSurveyCategoryInline(
     FormsetRequestMixin,
+    ObjectPermissionMixin,
     nested_admin.NestedTabularInline,
 ):
     form = SurveyCategoryForm
@@ -379,46 +409,56 @@ class SubmoduleMappingSurveyCategoryInline(
     formset = SubmoduleMappingSurveyCategoryInlineFormSet
 
     def get_queryset(self, request):
-        queryset = SubmoduleMappingSurveyCategory.objects.prefetch_related(
+        return SubmoduleMappingSurveyCategory.objects.prefetch_related(
             "survey_category__organizations"
-        )
-        if request.user.is_global_admins_member or request.user.is_superuser:
-            return queryset
-        return queryset.filter(
-            survey_category__in=SurveyCategory.objects.visible_for_user(request.user)
         )
 
     def get_extra(self, request, obj=None, **kwargs):
-        if obj:
-            return SurveyCategory.objects.count() - obj.survey_categories.count()
-        return SurveyCategory.objects.count()
+        total_categories = get_request_cached_value(
+            request,
+            "_all_survey_category_count",
+            lambda: SurveyCategory.objects.count(),
+        )
+        if obj and obj.pk:
+            existing_categories_count = get_request_cached_value(
+                request,
+                f"_submodule_mapping_categories_count_{obj.pk}",
+                lambda: obj.survey_categories.count(),
+            )
+            return max(total_categories - existing_categories_count, 0)
+        return total_categories
 
 
 class SubmoduleMappingSurveyModeInline(
-    FormsetRequestMixin, nested_admin.NestedTabularInline
+    FormsetRequestMixin, ObjectPermissionMixin, nested_admin.NestedTabularInline
 ):
     form = SurveyModeForm
     model = SubmoduleMappingSurveyMode
     formset = MappingSurveyModeInlineFormSet
 
     def get_queryset(self, request):
-        queryset = SubmoduleMappingSurveyMode.objects.prefetch_related(
+        return SubmoduleMappingSurveyMode.objects.prefetch_related(
             "survey_mode__organizations"
-        )
-        if request.user.is_global_admins_member or request.user.is_superuser:
-            return queryset
-        return queryset.filter(
-            survey_mode__in=SurveyMode.objects.visible_for_user(request.user)
         )
 
     def get_extra(self, request, obj=None, **kwargs):
+        total_modes = get_request_cached_value(
+            request,
+            "_all_survey_mode_count",
+            lambda: SurveyMode.objects.count(),
+        )
         if obj and obj.pk:
-            return SurveyMode.objects.count() - obj.modes.count()
-        return SurveyMode.objects.count()
+            existing_modes_count = get_request_cached_value(
+                request,
+                f"_submodule_mapping_modes_count_{obj.pk}",
+                lambda: obj.modes.count(),
+            )
+            return max(total_modes - existing_modes_count, 0)
+        return total_modes
 
 
 class SubmoduleMappingSurveyTypeInline(
-    FormsetRequestMixin, nested_admin.NestedTabularInline
+    FormsetRequestMixin, ObjectPermissionMixin, nested_admin.NestedTabularInline
 ):
     model = SubmoduleMappingSurveyType
     form = SurveyTypeForm
@@ -427,23 +467,28 @@ class SubmoduleMappingSurveyTypeInline(
     inlines = [SubmoduleMappingSurveyModeInline]
 
     def get_queryset(self, request):
-        queryset = SubmoduleMappingSurveyType.objects.prefetch_related(
+        return SubmoduleMappingSurveyType.objects.prefetch_related(
             "survey_type__organizations"
-        )
-        if request.user.is_global_admins_member or request.user.is_superuser:
-            return queryset
-        return queryset.filter(
-            survey_type__in=SurveyType.objects.visible_for_user(request.user)
         )
 
     def get_extra(self, request, obj=None, **kwargs):
-        if obj:
-            return SurveyType.objects.count() - obj.survey_types.count()
-        return SurveyType.objects.count()
+        total_types = get_request_cached_value(
+            request,
+            "_all_survey_type_count",
+            lambda: SurveyType.objects.count(),
+        )
+        if obj and obj.pk:
+            existing_types_count = get_request_cached_value(
+                request,
+                f"_submodule_mapping_types_count_{obj.pk}",
+                lambda: obj.survey_types.count(),
+            )
+            return max(total_types - existing_types_count, 0)
+        return total_types
 
 
 class SubmoduleMappingSurveyAttributeInline(
-    FormsetRequestMixin, nested_admin.NestedTabularInline
+    FormsetRequestMixin, ObjectPermissionMixin, nested_admin.NestedTabularInline
 ):
     form = SurveyAttributeForm
     template = "modules/mapping_attribute.html"
@@ -451,23 +496,30 @@ class SubmoduleMappingSurveyAttributeInline(
     formset = MappingSurveyAttributeInlineFormSet
 
     def get_queryset(self, request):
-        queryset = SubmoduleMappingSurveyAttribute.objects.prefetch_related(
+        return SubmoduleMappingSurveyAttribute.objects.prefetch_related(
             "survey_attribute__organizations"
-        )
-        if request.user.is_global_admins_member or request.user.is_superuser:
-            return queryset
-        return queryset.filter(
-            survey_attribute__in=SurveyAttribute.objects.visible_for_user(request.user)
         )
 
     def get_extra(self, request, obj=None, **kwargs):
-        if obj:
-            return SurveyAttribute.objects.count() - obj.survey_attributes.count()
-        return SurveyAttribute.objects.count()
+        total_attributes = get_request_cached_value(
+            request,
+            "_all_survey_attribute_count",
+            lambda: SurveyAttribute.objects.count(),
+        )
+        if obj and obj.pk:
+            existing_attributes_count = get_request_cached_value(
+                request,
+                f"_submodule_mapping_attributes_count_{obj.pk}",
+                lambda: obj.survey_attributes.count(),
+            )
+            return max(total_attributes - existing_attributes_count, 0)
+        return total_attributes
 
 
 @admin.register(SubmoduleMapping)
-class SubmoduleMappingAdmin(AdminUserTrackingMixin, nested_admin.NestedModelAdmin):
+class SubmoduleMappingAdmin(
+    ObjectPermissionMixin, AdminUserTrackingMixin, nested_admin.NestedModelAdmin
+):
     form = SubmoduleMappingForm
     list_display = (
         "id",
@@ -491,6 +543,7 @@ class SubmoduleMappingAdmin(AdminUserTrackingMixin, nested_admin.NestedModelAdmi
         inlines = super().get_inlines(request, obj)
         for inline in inlines:
             inline.form.user = request.user
+            inline.form.request = request
         return inlines
 
     def get_model_perms(self, request):
@@ -536,13 +589,10 @@ class SubmoduleMappingAdmin(AdminUserTrackingMixin, nested_admin.NestedModelAdmi
         user = request.user
 
         if submodule_ids or module_ids:
-            submodules = (
-                Submodule.objects.filter(
-                    Q(id__in=submodule_ids) | Q(module_id__in=module_ids), mapping=None
-                )
-                .visible_for_user(user)
-                .distinct()
-            )
+            submodules = Submodule.objects.filter(
+                Q(id__in=submodule_ids) | Q(module_id__in=module_ids), mapping=None
+            ).distinct()
+            submodules = mutable_objects_queryset(submodules, user)
             for submodule in submodules:
                 if original_mapping_used:
                     mapping_to_set = submodule_mapping.duplicate()
@@ -555,9 +605,12 @@ class SubmoduleMappingAdmin(AdminUserTrackingMixin, nested_admin.NestedModelAdmi
                 updated_submodules.append(submodule.name)
 
             if module_ids:
-                modules = Module.objects.filter(
-                    id__in=module_ids, default_submodule_mapping=None
-                ).visible_for_user(user)
+                modules = mutable_objects_queryset(
+                    Module.objects.filter(
+                        id__in=module_ids, default_submodule_mapping=None
+                    ),
+                    user,
+                )
                 for module in modules:
                     if original_mapping_used:
                         mapping_to_set = submodule_mapping.duplicate()
@@ -594,7 +647,10 @@ class SubmoduleMappingAdmin(AdminUserTrackingMixin, nested_admin.NestedModelAdmi
 
 @admin.register(IndicatorArea)
 class IndicatorAreaAdmin(
-    AdminUserTrackingMixin, FormFieldOverridesMixin, admin.ModelAdmin
+    CollationSafeSearchAdminMixin,
+    AdminUserTrackingMixin,
+    FormFieldOverridesMixin,
+    admin.ModelAdmin,
 ):
     list_display = (
         "name",
@@ -609,15 +665,16 @@ class IndicatorAreaAdmin(
 
 @admin.register(Indicator)
 class IndicatorAdmin(
+    CollationSafeSearchAdminMixin,
     ObjectPermissionMixin,
     SortableAdminMixin,
     AdminUserTrackingMixin,
     FormFieldOverridesMixin,
-    DynamicRawIDMixin,
+    SafeDynamicRawIDMixin,
     nested_admin.NestedModelAdmin,
 ):
     exclude = ("created_by", "updated_by")
-    # autocomplete_fields = ("questions", "survey_types")
+    autocomplete_fields = ("questions",)
     search_fields = ("name", "label", "description")
     list_display = (
         "name",
@@ -631,11 +688,24 @@ class IndicatorAdmin(
     list_filter = (IndicatorSurveyTypeFilter, IndicatorSurveyModeFilter)
     actions = ("export_action",)
     dynamic_raw_id_fields = ("mapping",)
-    filter_horizontal = ("questions",)
+    list_select_related = ("indicator_area", "updated_by")
 
     def get_queryset(self, request):
         queryset = super().get_queryset(request)
-        return queryset.annotate(question_count=models.Count("questions"))
+        return (
+            queryset.select_related("indicator_area", "updated_by")
+            .annotate(question_count=models.Count("questions"))
+            .order_by("order", "pk")
+        )
+
+    def formfield_for_manytomany(self, db_field, request=None, **kwargs):
+        if db_field.name == "questions":
+            kwargs["queryset"] = BaseQuestion.objects.select_related(
+                "root_question",
+                "sub_question",
+                "repeat_section",
+            )
+        return super().formfield_for_manytomany(db_field, request, **kwargs)
 
     @admin.display(
         description="Number of Questions",
@@ -677,7 +747,7 @@ class IndicatorAdmin(
 
     @admin.action(
         description="Export Questions as XLS",
-        permissions=("add", "change", "delete"),
+        permissions=("view",),
     )
     def export_action(self, request, queryset):
         q_export = QuestionsExport()
@@ -692,30 +762,35 @@ class IndicatorAdmin(
 
 
 class IndicatorMappingSurveyModeInline(
-    FormsetRequestMixin, nested_admin.NestedTabularInline
+    FormsetRequestMixin, ObjectPermissionMixin, nested_admin.NestedTabularInline
 ):
     form = IndicatorSurveyModeForm
     model = IndicatorMappingSurveyMode
     formset = MappingSurveyModeInlineFormSet
 
     def get_queryset(self, request):
-        queryset = IndicatorMappingSurveyMode.objects.prefetch_related(
+        return IndicatorMappingSurveyMode.objects.prefetch_related(
             "survey_mode__organizations"
-        )
-        if request.user.is_global_admins_member or request.user.is_superuser:
-            return queryset
-        return queryset.filter(
-            survey_mode__in=SurveyMode.objects.visible_for_user(request.user)
         )
 
     def get_extra(self, request, obj=None, **kwargs):
+        total_modes = get_request_cached_value(
+            request,
+            "_all_survey_mode_count",
+            lambda: SurveyMode.objects.count(),
+        )
         if obj and obj.pk:
-            return SurveyMode.objects.count() - obj.modes.count()
-        return SurveyMode.objects.count()
+            existing_modes_count = get_request_cached_value(
+                request,
+                f"_indicator_mapping_modes_count_{obj.pk}",
+                lambda: obj.modes.count(),
+            )
+            return max(total_modes - existing_modes_count, 0)
+        return total_modes
 
 
 class IndicatorMappingSurveyTypeInline(
-    FormsetRequestMixin, nested_admin.NestedTabularInline
+    FormsetRequestMixin, ObjectPermissionMixin, nested_admin.NestedTabularInline
 ):
     model = IndicatorMappingSurveyType
     form = IndicatorSurveyTypeForm
@@ -724,23 +799,28 @@ class IndicatorMappingSurveyTypeInline(
     template = "modules/mapping_type.html"
 
     def get_queryset(self, request):
-        queryset = IndicatorMappingSurveyType.objects.prefetch_related(
+        return IndicatorMappingSurveyType.objects.prefetch_related(
             "survey_type__organizations"
-        )
-        if request.user.is_global_admins_member or request.user.is_superuser:
-            return queryset
-        return queryset.filter(
-            survey_type__in=SurveyType.objects.visible_for_user(request.user)
         )
 
     def get_extra(self, request, obj=None, **kwargs):
-        if obj:
-            return SurveyType.objects.count() - obj.survey_types.count()
-        return SurveyType.objects.count()
+        total_types = get_request_cached_value(
+            request,
+            "_all_survey_type_count",
+            lambda: SurveyType.objects.count(),
+        )
+        if obj and obj.pk:
+            existing_types_count = get_request_cached_value(
+                request,
+                f"_indicator_mapping_types_count_{obj.pk}",
+                lambda: obj.survey_types.count(),
+            )
+            return max(total_types - existing_types_count, 0)
+        return total_types
 
 
 class IndicatorMappingSurveyAttributeInline(
-    FormsetRequestMixin, nested_admin.NestedTabularInline
+    FormsetRequestMixin, ObjectPermissionMixin, nested_admin.NestedTabularInline
 ):
     form = SurveyAttributeForm
     template = "modules/mapping_attribute.html"
@@ -748,23 +828,30 @@ class IndicatorMappingSurveyAttributeInline(
     formset = MappingSurveyAttributeInlineFormSet
 
     def get_queryset(self, request):
-        queryset = IndicatorMappingSurveyAttribute.objects.prefetch_related(
+        return IndicatorMappingSurveyAttribute.objects.prefetch_related(
             "survey_attribute__organizations"
-        )
-        if request.user.is_global_admins_member or request.user.is_superuser:
-            return queryset
-        return queryset.filter(
-            survey_attribute__in=SurveyAttribute.objects.visible_for_user(request.user)
         )
 
     def get_extra(self, request, obj=None, **kwargs):
-        if obj:
-            return SurveyAttribute.objects.count() - obj.survey_attributes.count()
-        return SurveyAttribute.objects.count()
+        total_attributes = get_request_cached_value(
+            request,
+            "_all_survey_attribute_count",
+            lambda: SurveyAttribute.objects.count(),
+        )
+        if obj and obj.pk:
+            existing_attributes_count = get_request_cached_value(
+                request,
+                f"_indicator_mapping_attributes_count_{obj.pk}",
+                lambda: obj.survey_attributes.count(),
+            )
+            return max(total_attributes - existing_attributes_count, 0)
+        return total_attributes
 
 
 @admin.register(IndicatorMapping)
-class IndicatorMappingAdmin(AdminUserTrackingMixin, nested_admin.NestedModelAdmin):
+class IndicatorMappingAdmin(
+    ObjectPermissionMixin, AdminUserTrackingMixin, nested_admin.NestedModelAdmin
+):
     exclude = ("created_by", "updated_by")
     inlines = [
         IndicatorMappingSurveyTypeInline,
@@ -775,6 +862,7 @@ class IndicatorMappingAdmin(AdminUserTrackingMixin, nested_admin.NestedModelAdmi
         inlines = super().get_inlines(request, obj)
         for inline in inlines:
             inline.form.user = request.user
+            inline.form.request = request
         return inlines
 
     def get_model_perms(self, request):

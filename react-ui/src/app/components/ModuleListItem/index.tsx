@@ -1,4 +1,4 @@
-import React, { ChangeEvent, useEffect, useRef, useState } from "react";
+import React, { ChangeEvent, useEffect, useState } from "react";
 import { Draggable, Droppable } from "react-beautiful-dnd";
 
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
@@ -29,15 +29,14 @@ function ModuleListItem({
   collapseAll,
   setCollapseAll,
   watchAllFields,
+  validationSubmoduleId,
 }: ModuleListItemProps) {
   const modulesData = useModules();
   const [expanded, setExpanded] = useState(
     !modulesData.current.collapsed.has(module.id),
   );
-  const submodulesData = useRef(
-    [...module.submodules].sort(
-      getCompareFunction(modulesData.current.submodules_order[module.id]),
-    ),
+  const sortedSubmodules = [...module.submodules].sort(
+    getCompareFunction(modulesData.current.submodules_order[module.id] || []),
   );
   const indicators = useAppSelector((state) => state.indicators.data || []);
   const selectedIndicatorIDs =
@@ -55,7 +54,7 @@ function ModuleListItem({
       indicator?.submodules.map((submodule) => submodule.id),
     ) || [],
   );
-  const selectedIndicatorSubmoduleIdMap = submodulesData.current
+  const selectedIndicatorSubmoduleIdMap = sortedSubmodules
     .map((submodule) => submodule.id)
     .reduce(
       (acc, cur) => ({
@@ -69,7 +68,7 @@ function ModuleListItem({
       {} as Record<number, string[]>,
     );
 
-  const selectedIndicatorMatchingSubmoduleIdMap = submodulesData.current.reduce(
+  const selectedIndicatorMatchingSubmoduleIdMap = sortedSubmodules.reduce(
     (acc, submodule) => {
       acc[submodule.id] = selectedIndicators
         .filter((indicator) =>
@@ -112,45 +111,44 @@ function ModuleListItem({
     }
   }, [collapseAll]);
 
+  useEffect(() => {
+    if (
+      validationSubmoduleId !== null &&
+      validationSubmoduleId !== undefined &&
+      sortedSubmodules.some(
+        (submodule) => submodule.id === validationSubmoduleId,
+      ) &&
+      !expanded
+    ) {
+      saveAndSetExpanded(true);
+    }
+  }, [validationSubmoduleId]);
+
   function getModuleLabel(module: Module) {
     let label = (
-      <div className="d-flex" style={{ cursor: "pointer" }}>
+      <div className="survey-list-row__label" style={{ cursor: "pointer" }}>
         {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/interactive-supports-focus */}
-        <div role="button" onClick={() => saveAndSetExpanded(!expanded)}>
+        <div
+          className="survey-list-row__toggle"
+          role="button"
+          onClick={() => saveAndSetExpanded(!expanded)}
+        >
           {expanded ? (
             <FontAwesomeIcon
-              style={{ verticalAlign: "middle", marginRight: "0.5rem" }}
+              style={{ verticalAlign: "middle" }}
               icon={faCaretDown}
             />
           ) : (
             <FontAwesomeIcon
-              style={{ verticalAlign: "middle", marginRight: "0.5rem" }}
+              style={{ verticalAlign: "middle" }}
               icon={faCaretRight}
             />
           )}
         </div>
-        <div>{module.label}</div>
+        <div className="survey-list-row__label-text">{module.label}</div>
       </div>
     );
 
-    if (module.url) {
-      label = (
-        <span className="d-flex">
-          {label}
-          <Link
-            className="d-flex align-items-center"
-            style={{ marginLeft: "10px" }}
-            href={module.url}
-            target="_blank"
-          >
-            <FontAwesomeIcon
-              style={{ width: 15, height: 15, verticalAlign: "middle" }}
-              icon={faCircleInfo}
-            />
-          </Link>
-        </span>
-      );
-    }
     if (module.description) {
       label = (
         <Tooltip
@@ -169,25 +167,39 @@ function ModuleListItem({
     const adminUrl = getModuleCmsUrl(module);
 
     return (
-      <div className="d-flex">
-        {label}
-        {/* eslint-disable-next-line jsx-a11y/anchor-is-valid */}
-        <Link onClick={() => openPopup(adminUrl)}>
-          <FontAwesomeIcon
-            description={adminUrl}
-            icon={faArrowUpRightFromSquare}
-            className="wfp--btn__icon cms-link-icon"
-          />
-        </Link>
-        <div
-          className="d-flex"
-          style={{ alignItems: "center", marginLeft: "10px" }}
-        >
-          <FontAwesomeIcon
-            className="draggable-icon"
-            style={{ width: 14, height: 14 }}
-            icon={faGripVertical}
-          />
+      <div className="survey-list-row survey-list-row--heading">
+        <div className="survey-list-row__label">{label}</div>
+        <div className="survey-list-row__actions">
+          {module.url && (
+            <Link
+              className="survey-list-row__icon-link"
+              href={module.url}
+              target="_blank"
+            >
+              <FontAwesomeIcon
+                style={{ width: 15, height: 15, verticalAlign: "middle" }}
+                icon={faCircleInfo}
+              />
+            </Link>
+          )}
+          {/* eslint-disable-next-line jsx-a11y/anchor-is-valid */}
+          <Link
+            className="survey-list-row__icon-link"
+            onClick={() => openPopup(adminUrl)}
+          >
+            <FontAwesomeIcon
+              description={adminUrl}
+              icon={faArrowUpRightFromSquare}
+              className="wfp--btn__icon cms-link-icon"
+            />
+          </Link>
+          <div className="survey-list-row__drag">
+            <FontAwesomeIcon
+              className="draggable-icon"
+              style={{ width: 14, height: 14 }}
+              icon={faGripVertical}
+            />
+          </div>
         </div>
       </div>
     );
@@ -198,6 +210,7 @@ function ModuleListItem({
       {(provided, snapshot) => (
         <div
           className={snapshot.isDragging ? "greyBackground" : "whiteBackground"}
+          data-testid={`module-draggable-${module.id}`}
           {...provided.draggableProps}
           {...provided.dragHandleProps}
           ref={provided.innerRef}
@@ -214,7 +227,7 @@ function ModuleListItem({
                     ref={submoduleProvided.innerRef}
                     {...submoduleProvided.droppableProps}
                   >
-                    {submodulesData.current.map((submodule, submoduleIndex) => (
+                    {sortedSubmodules.map((submodule, submoduleIndex) => (
                       <SubmoduleListItem
                         key={submodule.id}
                         isSelectedByIndicator={submoduleSelectedByIndicator(
@@ -228,6 +241,8 @@ function ModuleListItem({
                           handleSubmoduleChange,
                           selectedIndicatorSubmoduleIdMap,
                           selectedIndicatorMatchingSubmoduleIdMap,
+                          isValidationTarget:
+                            validationSubmoduleId === submodule.id && expanded,
                         }}
                       />
                     ))}

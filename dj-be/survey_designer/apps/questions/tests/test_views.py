@@ -28,6 +28,59 @@ def test_upload_questions_view_post(logged_admin_client):
         assert response.status_code == 200
 
 
+def test_base_question_autocomplete_term_search(logged_admin_client, root_question_1):
+    search_term = root_question_1.name[:5].lower()
+    response = logged_admin_client.get(
+        f"/admin/questions/basequestion/autocomplete/?term={search_term}"
+    )
+    assert response.status_code == 200
+    assert root_question_1.name in response.content.decode()
+
+
+def test_base_question_autocomplete_q_search(logged_admin_client, root_question_1):
+    search_term = root_question_1.name[:5].lower()
+    response = logged_admin_client.get(
+        f"/admin/questions/basequestion/autocomplete/?q={search_term}"
+    )
+    assert response.status_code == 200
+    assert root_question_1.name in response.content.decode()
+
+
+def test_repeat_section_autocomplete_search(logged_admin_client, repeat_section_1):
+    search_term = repeat_section_1.name[:5].lower()
+    response = logged_admin_client.get(
+        f"/api/repeat-section-autocomplete/?q={search_term}"
+    )
+    assert response.status_code == 200
+    assert repeat_section_1.name in response.content.decode()
+
+
+def test_indicator_autocomplete_search(logged_admin_client, indicator_1):
+    search_term = indicator_1.name[:5].lower()
+    response = logged_admin_client.get(f"/api/indicator-autocomplete/?q={search_term}")
+    assert response.status_code == 200
+    assert indicator_1.name in response.content.decode()
+
+
+def test_language_autocomplete_returns_select2_results(logged_admin_client):
+    response = logged_admin_client.get("/api/language-autocomplete/")
+    assert response.status_code == 200
+
+    results = response.json()["results"]
+    assert {"id": "en", "text": "English"} not in results
+    assert {"id": "fr", "text": "French"} in results
+
+
+def test_language_autocomplete_filters_by_code_and_label(logged_admin_client):
+    response = logged_admin_client.get("/api/language-autocomplete/?q=fr")
+    assert response.status_code == 200
+    assert response.json()["results"] == [{"id": "fr", "text": "French"}]
+
+    response = logged_admin_client.get("/api/language-autocomplete/?q=span")
+    assert response.status_code == 200
+    assert response.json()["results"] == [{"id": "es", "text": "Spanish"}]
+
+
 class TestConstraintCreateView:
     @pytest.mark.django_db
     def test_initial_form_data(self, logged_admin_client, root_question_1):
@@ -72,7 +125,7 @@ class TestConstraintCreateView:
         form_data = {
             "base_questions": [root_question_1.base_question.id],
             "mode": "text",
-            "constraint": "random constraint",
+            "constraint": ". > 0",
             "constraint_message": "random constraint message",
         }
         response = logged_admin_client.post(

@@ -41,9 +41,29 @@ api_urlpatterns = [
         views.LanguageAutocomplete.as_view(),
         name="language-autocomplete",
     ),
+    path(
+        "pulldata-file-autocomplete/",
+        views.PulldataFileAutocomplete.as_view(),
+        name="pulldata-file-autocomplete",
+    ),
 ]
 
 admin_urlpatterns = [
+    path(
+        "survey-health/",
+        admin.site.admin_view(views.survey_health),
+        name="survey-health",
+    ),
+    path(
+        "survey-health/scan/",
+        admin.site.admin_view(views.survey_health_scan),
+        name="survey-health-scan",
+    ),
+    path(
+        "questions/pulldata-status/",
+        admin.site.admin_view(views.pulldata_status),
+        name="pulldata-status",
+    ),
     path(
         "questions/constraint/",
         views.ConstraintCreateView.as_view(),

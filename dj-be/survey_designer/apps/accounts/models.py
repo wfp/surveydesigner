@@ -8,12 +8,10 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 from django.conf import settings
 from django.contrib.auth.models import AbstractBaseUser, PermissionsMixin
-from django.contrib.postgres.fields.citext import CICharField, CIEmailField
 from django.db import models
 from django.db.models import Q
-from django.utils.functional import cached_property
 from organization.models import Organization
-from organization.utils import get_organizations
+from organization.permissions import can_mutate_object, get_object_organizations
 
 from .const import PermissionGroups, UserAPISiteAPITypes
 from .managers import UserManager
@@ -22,9 +20,10 @@ from .managers import UserManager
 class User(SoftDeleteMixin, TimestampMixin, PermissionsMixin, AbstractBaseUser):
     """Custom user model."""
 
-    email = CIEmailField(
+    email = models.EmailField(
         max_length=255,
         unique=True,
+        db_collation="case_insensitive",
     )
 
     organization = models.ForeignKey(
@@ -56,7 +55,7 @@ class User(SoftDeleteMixin, TimestampMixin, PermissionsMixin, AbstractBaseUser):
             ).exists()
         )
 
-    @cached_property
+    @property
     def can_manage_change_requests(self) -> bool:
         return (
             self.is_superuser
@@ -102,15 +101,11 @@ class User(SoftDeleteMixin, TimestampMixin, PermissionsMixin, AbstractBaseUser):
         ):
             return True
         try:
-            obj_organization = get_organizations(obj)
+            get_object_organizations(obj)
         except NotImplementedError:
-            # Object organization check not implemented on this object, so not required.
+            # Non-organization-scoped models retain their existing permission rules.
             return True
-
-        return (
-            obj_organization.count() == 1
-            and obj_organization.first() == self.organization
-        )
+        return can_mutate_object(self, obj)
 
 
 class UserAPISite(TimestampMixin):
@@ -140,7 +135,7 @@ class UserAPISite(TimestampMixin):
 class UserAPIKey(TimestampMixin):
     user = models.ForeignKey(User, related_name="api_keys", on_delete=models.CASCADE)
     key = models.TextField()
-    name = CICharField(max_length=255, blank=True)
+    name = models.CharField(max_length=255, blank=True, db_collation="case_insensitive")
     salt = models.BinaryField()
     site = models.ForeignKey(
         UserAPISite, on_delete=models.CASCADE, related_name="user_api_keys", null=True

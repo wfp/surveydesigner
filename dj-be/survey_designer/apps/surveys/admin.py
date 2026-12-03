@@ -1,5 +1,9 @@
 from adminsortable2.admin import SortableAdminMixin
-from core.admin import AdminUserTrackingMixin, FormFieldOverridesMixin
+from core.admin import (
+    AdminUserTrackingMixin,
+    CollationSafeSearchAdminMixin,
+    FormFieldOverridesMixin,
+)
 from core.forms import TranslationForm
 from core.utils import get_model_admin_base_url
 from django.contrib import admin
@@ -8,7 +12,7 @@ from django.utils.html import format_html
 from organization.mixins import (
     ChangeFormOrganizationsDisplayMixin,
     ObjectPermissionMixin,
-    RestrictedVisibilityFieldMixin,
+    OrganizationAssignmentFieldMixin,
 )
 from surveys.forms import SurveyAttributesAdminModelForm
 from surveys.models import (
@@ -23,28 +27,36 @@ from surveys.models import (
 )
 
 
-class SurveyCategoryTranslationInline(FormFieldOverridesMixin, admin.TabularInline):
+class SurveyCategoryTranslationInline(
+    ObjectPermissionMixin, FormFieldOverridesMixin, admin.TabularInline
+):
     model = SurveyCategoryTranslation
     extra = 0
     exclude = ("created_by", "updated_by")
     form = TranslationForm
 
 
-class SurveyModeTranslationInline(FormFieldOverridesMixin, admin.TabularInline):
+class SurveyModeTranslationInline(
+    ObjectPermissionMixin, FormFieldOverridesMixin, admin.TabularInline
+):
     model = SurveyModeTranslation
     extra = 0
     exclude = ("created_by", "updated_by")
     form = TranslationForm
 
 
-class SurveyTypeTranslationInline(FormFieldOverridesMixin, admin.TabularInline):
+class SurveyTypeTranslationInline(
+    ObjectPermissionMixin, FormFieldOverridesMixin, admin.TabularInline
+):
     model = SurveyTypeTranslation
     extra = 0
     exclude = ("created_by", "updated_by")
     form = TranslationForm
 
 
-class SurveyAttributeTranslationInline(FormFieldOverridesMixin, admin.TabularInline):
+class SurveyAttributeTranslationInline(
+    ObjectPermissionMixin, FormFieldOverridesMixin, admin.TabularInline
+):
     model = SurveyAttributeTranslation
     extra = 0
     exclude = ("created_by", "updated_by")
@@ -53,7 +65,8 @@ class SurveyAttributeTranslationInline(FormFieldOverridesMixin, admin.TabularInl
 
 @admin.register(SurveyCategory)
 class SurveyCategoryAdmin(
-    RestrictedVisibilityFieldMixin,
+    CollationSafeSearchAdminMixin,
+    OrganizationAssignmentFieldMixin,
     ObjectPermissionMixin,
     ChangeFormOrganizationsDisplayMixin,
     AdminUserTrackingMixin,
@@ -73,7 +86,6 @@ class SurveyCategoryAdmin(
     search_fields = ("name", "label", "description")
     inlines = (SurveyCategoryTranslationInline,)
     list_filter = ("organizations",)
-    restricted_visibility_fields = ["organizations"]
 
     def get_queryset(self, request):
         queryset = super().get_queryset(request)
@@ -88,7 +100,8 @@ class SurveyCategoryAdmin(
 
 @admin.register(SurveyMode)
 class SurveyModeAdmin(
-    RestrictedVisibilityFieldMixin,
+    CollationSafeSearchAdminMixin,
+    OrganizationAssignmentFieldMixin,
     ObjectPermissionMixin,
     ChangeFormOrganizationsDisplayMixin,
     AdminUserTrackingMixin,
@@ -108,7 +121,6 @@ class SurveyModeAdmin(
     search_fields = ("name", "label", "description")
     inlines = (SurveyModeTranslationInline,)
     list_filter = ("organizations",)
-    restricted_visibility_fields = ["organizations"]
 
     def get_queryset(self, request):
         queryset = super().get_queryset(request)
@@ -123,7 +135,8 @@ class SurveyModeAdmin(
 
 @admin.register(SurveyType)
 class SurveyTypeAdmin(
-    RestrictedVisibilityFieldMixin,
+    CollationSafeSearchAdminMixin,
+    OrganizationAssignmentFieldMixin,
     ObjectPermissionMixin,
     ChangeFormOrganizationsDisplayMixin,
     AdminUserTrackingMixin,
@@ -148,7 +161,6 @@ class SurveyTypeAdmin(
     search_fields = ("name", "label", "description")
     inlines = (SurveyTypeTranslationInline,)
     list_filter = ("organizations",)
-    restricted_visibility_fields = ["organizations", "category", "attributes"]
 
     def get_queryset(self, request):
         queryset = super().get_queryset(request)
@@ -182,7 +194,8 @@ class SurveyTypeAdmin(
 
 @admin.register(SurveyAttribute)
 class SurveyAttributeAdmin(
-    RestrictedVisibilityFieldMixin,
+    CollationSafeSearchAdminMixin,
+    OrganizationAssignmentFieldMixin,
     ObjectPermissionMixin,
     ChangeFormOrganizationsDisplayMixin,
     AdminUserTrackingMixin,
@@ -203,7 +216,6 @@ class SurveyAttributeAdmin(
     search_fields = ("name", "label", "description")
     inlines = (SurveyAttributeTranslationInline,)
     list_filter = ("organizations",)
-    restricted_visibility_fields = ["organizations"]
 
     def save_model(self, request, obj, form, change):
         super().save_model(request, obj, form, change)

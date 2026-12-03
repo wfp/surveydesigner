@@ -26,6 +26,22 @@ ENV = environ.get("ENV", "local")
 BASE_DOMAIN = environ.get("BASE_DOMAIN", "localhost")
 
 FRONTEND_BASE_DOMAIN = environ.get("FRONTEND_BASE_DOMAIN", "http://localhost:3000")
+CORS_ALLOWED_ORIGINS = [
+    origin for origin in environ.get("CORS_ALLOWED_ORIGINS", "").split(";") if origin
+]
+
+EXTERNAL_CHOICE_FILE_MAX_BYTES = int(
+    environ.get("EXTERNAL_CHOICE_FILE_MAX_BYTES", 40 * 1024 * 1024)
+)
+EXTERNAL_CHOICE_FILE_READ_TIMEOUT_SECONDS = float(
+    environ.get("EXTERNAL_CHOICE_FILE_READ_TIMEOUT_SECONDS", 10)
+)
+EXTERNAL_CHOICE_FILE_MAX_ROWS = int(
+    environ.get("EXTERNAL_CHOICE_FILE_MAX_ROWS", 100000)
+)
+EXTERNAL_CHOICE_FILE_MAX_COLUMNS = int(
+    environ.get("EXTERNAL_CHOICE_FILE_MAX_COLUMNS", 256)
+)
 
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/3.2/howto/deployment/checklist/
@@ -112,9 +128,9 @@ MIDDLEWARE = [
     "core.middleware.OrganizationMiddleware",
 ]
 
-CSRF_TRUSTED_ORIGINS = [
-    FRONTEND_BASE_DOMAIN,
-]
+CSRF_TRUSTED_ORIGINS = list(
+    dict.fromkeys([FRONTEND_BASE_DOMAIN, *CORS_ALLOWED_ORIGINS])
+)
 
 
 ROOT_URLCONF = "survey_designer.urls"
@@ -226,11 +242,13 @@ LOCALE_PATHS = (BASE_DIR.joinpath("locale"),)
 STATIC_URL = "/static/"
 STATIC_ROOT = BASE_DIR.joinpath("static")
 
-# Whitenoise
-STATICFILES_STORAGE = "whitenoise.storage.CompressedStaticFilesStorage"
-
 MEDIA_URL = "/uploads/"
 MEDIA_ROOT = BASE_DIR.joinpath("uploads")
+
+STORAGES = {
+    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    "staticfiles": {"BACKEND": "whitenoise.storage.CompressedStaticFilesStorage"},
+}
 
 # Allow larger POSTs from Django Admin forms (default is 1000).
 DATA_UPLOAD_MAX_NUMBER_FIELDS = 5000
@@ -259,11 +277,11 @@ if UPLOAD_TO_S3:  # pragma: no cover
     # Static files
     # STATIC_LOCATION = "static"
     # STATIC_URL = f"https://{AWS_S3_CUSTOM_DOMAIN}/{STATIC_LOCATION}/"
-    # STATICFILES_STORAGE = "core.storage_backends.StaticStorage"
+    # STORAGES["staticfiles"] = {"BACKEND": "core.storage_backends.StaticStorage"}
     # Media files
     PUBLIC_MEDIA_LOCATION = "media"
     MEDIA_URL = f"https://{AWS_S3_CUSTOM_DOMAIN}/{PUBLIC_MEDIA_LOCATION}/"
-    DEFAULT_FILE_STORAGE = "core.storage_backends.PublicMediaStorage"
+    STORAGES["default"] = {"BACKEND": "core.storage_backends.PublicMediaStorage"}
 
 
 # Default primary key field type
@@ -350,6 +368,16 @@ OIDC_USERINFO_ENDPOINT = environ.get("OIDC_USERINFO_ENDPOINT", "")
 
 IDENTITY_PROVIDER = environ.get("IDENTITY_PROVIDER", False)
 
+E2E_AUTH_TOKEN = environ.get("E2E_AUTH_TOKEN", "")
+ENABLE_E2E_AUTH = (
+    environ.get("ENABLE_E2E_AUTH", "False").lower() == "true"
+    and ENV in ("ci", "test")
+    and bool(E2E_AUTH_TOKEN)
+)
+E2E_AUTH_EMAILS = environ.get(
+    "E2E_AUTH_EMAILS", "admin@wfp.org;user@wfp.org;me@me"
+).split(";")
+
 # RQ queues definition
 RQ_QUEUES = {
     "send-email": {"URL": REDIS_URL, "DEFAULT_TIMEOUT": 500},
@@ -358,12 +386,16 @@ RQ_QUEUES = {
 }
 
 # CORS headers
-CORS_ALLOWED_ORIGINS = environ.get("CORS_ALLOWED_ORIGINS", "").split(";")
 CORS_ALLOW_CREDENTIALS = True
 CORS_ALLOW_HEADERS = list(default_headers) + [
     "x-csrftoken",
     "content-type",
     "survey-designer-organizations",
+]
+CORS_EXPOSE_HEADERS = [
+    "X-Survey-Validation-Warnings",
+    "X-Validation-Warnings",
+    "X-Survey-Artifact-Hash",
 ]
 
 # Sentry
@@ -395,7 +427,7 @@ UPLOADED_PHOTO_MAX_SIZE = int(environ.get("UPLOADED_PHOTO_MAX_SIZE", "1024"))
 # Silk profiler
 # SILKY_PYTHON_PROFILER = True
 # SILKY_PYTHON_PROFILER_BINARY = True
-# SILKY_STORAGE_CLASS = DEFAULT_FILE_STORAGE
+# SILKY_STORAGE_CLASS = STORAGES["default"]["BACKEND"]
 # SILKY_PYTHON_PROFILER_RESULT_PATH = "/profiling/"  # TODO: does not work
 # SILKY_AUTHENTICATION = True  # User must login
 # SILKY_AUTHORISATION = True  # User must have permissions

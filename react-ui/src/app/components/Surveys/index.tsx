@@ -1,4 +1,10 @@
-import React, { useEffect, useState, useMemo } from "react";
+import React, {
+  useEffect,
+  useState,
+  useMemo,
+  useRef,
+  useImperativeHandle,
+} from "react";
 
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
@@ -11,12 +17,13 @@ import {
   InlineLoading,
   List,
   ListItem,
+  Tag,
   TextInput,
   Tooltip,
 } from "@wfp/react";
 
 import { useTranslation } from "react-i18next";
-import Select from "react-select";
+import Select, { components, OptionProps } from "react-select";
 import { useForm, Controller } from "react-hook-form";
 import _ from "lodash";
 import { useAppDispatch, useAppSelector } from "../../redux/store";
@@ -31,14 +38,98 @@ import { fetchOrganizations } from "../../redux/actions/organizationsActions";
 import { indicatorAreasActions } from "../../redux/reducers/indicatorAreasReducer";
 import { indicatorsActions } from "../../redux/reducers/indicatorsReducer";
 import { renderTooltipMarkdown } from "../../utils";
-import { SurveysProps } from "./Surveys.interface";
-import { SavedSurvey } from "../../types/api";
+import { SurveysHandle, SurveysProps } from "./Surveys.interface";
+import { Organization, SavedSurvey, SurveyCategory } from "../../types/api";
+import {
+  clearModuleDependentSurveyData,
+  haveModuleCriteriaChanged,
+} from "./moduleCriteria";
 
-function Surveys({
-  next,
-  frontendContent,
-  selectedSurveyToEdit,
-}: SurveysProps) {
+interface CategorySelectOption extends SurveyCategory {
+  value: number;
+}
+
+function OrganizationCheckboxOption(
+  props: OptionProps<OrganizationOption, true>,
+) {
+  return (
+    <components.Option {...props}>
+      <div className="survey-organization-option" aria-hidden="true">
+        <Checkbox
+          id={`organization-option-${props.data.id}`}
+          checked={props.isSelected}
+          labelText={props.label}
+          onChange={() => undefined}
+        />
+      </div>
+    </components.Option>
+  );
+}
+
+function CategoryOrganizationTags({
+  organizations,
+}: {
+  organizations?: Organization[];
+}) {
+  if (!organizations?.length) return null;
+
+  const organizationNames = organizations
+    .map((organization) => organization.name)
+    .join(", ");
+  const visibleOrganizations = organizations.slice(0, 2);
+  const remainingOrganizationCount =
+    organizations.length - visibleOrganizations.length;
+
+  return (
+    <Tooltip
+      className="survey-category-organizations-tooltip"
+      createRefWrapper
+      content={`Organizations: ${organizationNames}`}
+      dark
+      offset={[0, 38]}
+      placement="right"
+      trigger="hover"
+      usePortal
+    >
+      <span
+        className="survey-category-organizations"
+        aria-label={`Organizations: ${organizationNames}`}
+      >
+        {visibleOrganizations.map((organization) => (
+          <Tag type="info" key={organization.id}>
+            {organization.name}
+          </Tag>
+        ))}
+        {remainingOrganizationCount > 0 && (
+          <Tag type="info">+{remainingOrganizationCount}</Tag>
+        )}
+      </span>
+    </Tooltip>
+  );
+}
+
+function CategoryOptionLabel({ category }: { category: SurveyCategory }) {
+  return (
+    <div className="survey-category-option">
+      <span className="survey-category-option__label">{category.label}</span>
+      <CategoryOrganizationTags organizations={category.organizations} />
+    </div>
+  );
+}
+
+function formatCategoryOptionLabel(category: SurveyCategory) {
+  return <CategoryOptionLabel category={category} />;
+}
+
+function Surveys(
+  {
+    next,
+    frontendContent,
+    selectedSurveyToEdit,
+    onModuleCriteriaChange,
+  }: SurveysProps,
+  ref: React.ForwardedRef<SurveysHandle>,
+) {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
   const surveyForm = useAppSelector((state) => state.surveyForm);
@@ -83,9 +174,15 @@ function Surveys({
       survey_mode: mode,
       attributes,
       organizations,
+      indicators,
+      modules_order,
+      submodules,
+      submodules_order,
+      indicator_areas_order,
+      indicators_order,
+      languages,
     } = selectedSurveyToEdit;
 
-    // Do not need to add Submodules / Subquestions / Indicators / Languages as they are not present in this form.
     return {
       name,
       category: category && {
@@ -101,6 +198,14 @@ function Surveys({
         organizations.map((organization) =>
           convertSavedObjectToSurveyFormObject(organization, "name"),
         ),
+      indicators: indicators || [],
+      modules_order: modules_order || [],
+      submodules: submodules || [],
+      submodules_order: submodules_order || [],
+      indicator_areas_order: indicator_areas_order || [],
+      indicators_order: indicators_order || {},
+      languages: languages || [],
+      sub_questions: [],
     } as unknown as SurveyFormState;
   }
 
@@ -129,8 +234,7 @@ function Surveys({
   });
   const watchAttributes = watch("attributes", []);
   const watchOrganizations = watch("organizations", []);
-  const watchType = watch("type", null);
-  const watchMode = watch("mode", null);
+  const organizationScopeChanged = useRef(false);
 
   const typeOptions = useMemo(() => {
     const filtered = surveyTypes.filter(
@@ -146,6 +250,15 @@ function Surveys({
 
     return sorted.map((t) => ({ ...t, value: t.id }));
   }, [surveyTypes, selectedSurveyToEdit]);
+
+  const categoryOptions = useMemo<CategorySelectOption[]>(
+    () =>
+      surveys.data?.categories.map((category) => ({
+        ...category,
+        value: category.id,
+      })) || [],
+    [surveys.data?.categories],
+  );
 
   // helper to normalize Mode.attributes (IDs or objects)
   function getModeAttrIds(mode: any | null) {
@@ -189,11 +302,26 @@ function Surveys({
   useEffect(() => {
     next((proceed) => {
       handleSubmit((data) => {
-        dispatch(surveyFormActions.setSurveyData(data));
+        const criteriaChanged =
+          organizationScopeChanged.current ||
+          haveModuleCriteriaChanged(surveyForm, data);
+        const surveyData = criteriaChanged
+          ? clearModuleDependentSurveyData(data)
+          : data;
+
+        if (criteriaChanged) {
+          organizationScopeChanged.current = false;
+          dispatch(modulesActions.clearModules());
+          dispatch(indicatorAreasActions.clearIndicatorAreas());
+          dispatch(indicatorsActions.clearIndicators());
+          onModuleCriteriaChange();
+        }
+
+        dispatch(surveyFormActions.setSurveyData(surveyData));
         proceed?.();
       })();
     });
-  }, [next]);
+  }, [next, onModuleCriteriaChange, surveyForm]);
 
   useEffect(() => {
     if (!organizations.data) {
@@ -202,72 +330,90 @@ function Surveys({
   }, []);
 
   useEffect(() => {
-    // If we have a survey to edit, we need to update the surveyForm state with the converted survey
-    dispatch(surveyFormActions.setSurveyData(convertedSavedSurvey));
+    // Only initialise an edit from the saved snapshot. When returning from a
+    // later step, surveyForm already contains the user's in-progress changes.
+    if (!isSurveyFormInUse) {
+      dispatch(surveyFormActions.setSurveyData(convertedSavedSurvey));
+      reset(convertedSavedSurvey);
+    }
     // We need to fetch the categories and survey types to populate the dropdowns
     dispatch(fetchSurveys());
-    // Set the form values to the converted survey
-    reset(convertedSavedSurvey);
-    // reset freeze state if prop changes
-    setFreezeContextUntilChange(!!selectedSurveyToEdit);
   }, [selectedSurveyToEdit]);
 
   useEffect(() => {
-    // Wait for surveys.data to be populated for the survey types.
-    if (surveys.data) {
-      if (
-        convertedSavedSurvey &&
-        Object.keys(convertedSavedSurvey).length > 0
-      ) {
-        // Find the selected category in the surveys.data.categories
-        const selectedCategoryType = surveys.data?.categories.find(
-          (category) => category.id === convertedSavedSurvey.category?.id,
-        );
-        setSurveyTypes(selectedCategoryType?.survey_types || []);
+    // Keep the selected category and its dependent fields mounted while a new
+    // organization scope is loading. Once the response arrives, replace the
+    // options from the fresh union scope and clear only stale selections.
+    if (!surveys.data) return;
 
-        if (selectedSurveyToEdit) {
-          // show saved snapshot until user changes type/mode
-          setSurveyAttributes(selectedSurveyToEdit.attributes || []);
-        } else {
-          // compute from current type/mode defaults (if any)
-          const selectedSurveyType =
-            selectedCategoryType?.survey_types.find(
-              (type) => type.id === convertedSavedSurvey.type?.id,
-            ) || null;
+    const selectedCategoryId = getValues("category")?.id;
+    if (!selectedCategoryId) return;
 
-          const selectedMode =
-            (surveys.data?.modes || []).find(
-              (m: any) => m.id === convertedSavedSurvey.mode?.id,
-            ) || null;
+    const selectedCategory = surveys.data.categories.find(
+      (category) => category.id === selectedCategoryId,
+    );
+    if (!selectedCategory) return;
+    const nextSurveyTypes = selectedCategory?.survey_types || [];
+    setSurveyTypes(nextSurveyTypes);
 
-          recomputeSurveyAttributes(selectedSurveyType, selectedMode);
-        }
-      }
+    const selectedTypeId = getValues("type")?.id;
+    const selectedSurveyType =
+      nextSurveyTypes.find((type) => type.id === selectedTypeId) || null;
+    if (selectedTypeId && !selectedSurveyType) {
+      setValue("type", null);
     }
-  }, [surveys]);
 
-  // keep attributes in sync when user changes type/mode (only if unfrozen)
-  useEffect(() => {
-    if (!freezeContextUntilChange) {
-      const currentType = getValues("type") || null;
-      const currentMode = getValues("mode") || null;
-      recomputeSurveyAttributes(currentType, currentMode);
+    const selectedModeId = getValues("mode")?.id;
+    const selectedMode =
+      surveys.data.modes.find((mode) => mode.id === selectedModeId) || null;
+    if (selectedModeId && !selectedMode) {
+      setValue("mode", null);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [watchType, watchMode, freezeContextUntilChange]);
 
-  const updateOrganizationDependencies = () => {
-    dispatch(surveyFormActions.setSurveyData(getValues()));
+    recomputeSurveyAttributes(selectedSurveyType, selectedMode);
+  }, [surveys.data]);
 
-    dispatch(fetchSurveys());
+  const updateOrganizationDependencies = (
+    nextOrganizations: OrganizationOption[],
+    preserveDefinitions?: boolean,
+    categoryOverride?: SurveyCategory | null,
+  ) => {
+    const nextSurveyData = clearModuleDependentSurveyData({
+      ...getValues(),
+      organizations: nextOrganizations,
+    });
+
+    if (categoryOverride !== undefined) {
+      nextSurveyData.category = categoryOverride;
+    }
+
+    if (!preserveDefinitions) {
+      nextSurveyData.category = null;
+      nextSurveyData.type = undefined;
+      nextSurveyData.mode = undefined;
+      nextSurveyData.attributes = [];
+      setSurveyTypes([]);
+      setSurveyAttributes([]);
+      setValue("category", null);
+      setValue("type", undefined);
+      setValue("mode", undefined);
+      setValue("attributes", []);
+    }
+
+    organizationScopeChanged.current = true;
+    reset(nextSurveyData);
+    dispatch(surveyFormActions.setSurveyData(nextSurveyData));
     dispatch(modulesActions.clearModules());
     dispatch(indicatorAreasActions.clearIndicatorAreas());
     dispatch(indicatorsActions.clearIndicators());
-
-    setValue("category", undefined);
-    setValue("type", undefined);
-    setValue("mode", undefined);
+    dispatch(fetchSurveys(preserveDefinitions));
   };
+
+  // Clearing the organizations also clears category, type, mode, context and
+  // any module selections, while keeping the survey title.
+  useImperativeHandle(ref, () => ({
+    clearFilters: () => updateOrganizationDependencies([]),
+  }));
 
   function attributeOnChange(checked: boolean, id: number) {
     const attrs = getValues("attributes");
@@ -282,17 +428,17 @@ function Surveys({
     }
   }
 
-  const isLoading = surveys.isLoading || organizations.isLoading;
-  const haveData = surveys.data && organizations.data;
+  const haveData = !!surveys.data && !!organizations.data;
   const haveOrganizations = !!organizations.data;
   const isOrganizationsLoading = organizations.isLoading;
 
   return (
     <form>
-      {isLoading && <InlineLoading description="loading..." />}
+      {/* Survey option refetches show their spinner in the wizard header */}
+      {isOrganizationsLoading && <InlineLoading description="loading..." />}
       {haveOrganizations && !isOrganizationsLoading && (
-        <div className="d-flex">
-          <div className="flex-column">
+        <div className="d-flex survey-definition-layout">
+          <div className="flex-column survey-definition-column">
             <div className="wfp--form-item" style={{ marginBottom: "1rem" }}>
               <Controller
                 name="name"
@@ -352,9 +498,12 @@ function Surveys({
                 control={control}
                 render={({ field: { onChange, value } }) => (
                   <Select
-                    className="wfp--react-select-container"
+                    className="wfp--react-select-container survey-organization-select"
                     classNamePrefix="wfp--react-select"
+                    closeMenuOnSelect={false}
+                    components={{ Option: OrganizationCheckboxOption }}
                     id="id_organizations_select"
+                    hideSelectedOptions={false}
                     isClearable
                     defaultValue={null}
                     value={value}
@@ -362,14 +511,14 @@ function Surveys({
                     options={organizationOptions}
                     onChange={(e) => {
                       onChange(e);
-                      updateOrganizationDependencies();
+                      updateOrganizationDependencies(e ? [...e] : []);
                     }}
                   />
                 )}
               />
             </div>
 
-            {haveData && !!watchOrganizations.length && !isLoading && (
+            {haveData && !!watchOrganizations.length && (
               <>
                 <div
                   className="wfp--form-item"
@@ -408,17 +557,59 @@ function Surveys({
                         id="id_category_select"
                         isClearable
                         defaultValue={null}
-                        value={value}
-                        options={surveys.data?.categories.map((category) => ({
-                          ...category,
-                          value: category.id,
-                        }))}
+                        value={
+                          categoryOptions.find(
+                            (category) => category.id === value?.id,
+                          ) || value
+                        }
+                        options={categoryOptions}
+                        formatOptionLabel={formatCategoryOptionLabel}
                         onChange={(e) => {
                           onChange(e);
                           setSurveyTypes((e && e.survey_types) || []);
                           setSurveyAttributes([]);
                           setValue("type", null);
                           setValue("attributes", []);
+
+                          if (e?.organizations?.length) {
+                            const selectedOrganizations =
+                              getValues("organizations") || [];
+                            const selectedOrganizationIds = new Set(
+                              selectedOrganizations.map(
+                                (organization) => organization.id,
+                              ),
+                            );
+                            const missingOrganizations = e.organizations
+                              .filter(
+                                (organization) =>
+                                  !selectedOrganizationIds.has(organization.id),
+                              )
+                              .map(
+                                (organization) =>
+                                  organizationOptions.find(
+                                    (option) => option.id === organization.id,
+                                  ) || {
+                                    id: organization.id,
+                                    value: organization.id,
+                                    label: organization.name,
+                                  },
+                              );
+
+                            if (missingOrganizations.length) {
+                              const nextOrganizations = [
+                                ...selectedOrganizations,
+                                ...missingOrganizations,
+                              ];
+                              setValue("organizations", nextOrganizations, {
+                                shouldDirty: true,
+                              });
+                              updateOrganizationDependencies(
+                                nextOrganizations,
+                                true,
+                                e,
+                              );
+                            }
+                          }
                         }}
                       />
                     )}
@@ -468,10 +659,11 @@ function Surveys({
                           onChange={(e) => {
                             onChange(e);
                             setValue("attributes", []);
-                            // UNFREEZE on first change; then recompute intersection
-                            if (freezeContextUntilChange)
-                              setFreezeContextUntilChange(false);
-                            const currentMode = getValues("mode") || null;
+                            const currentModeId = getValues("mode")?.id;
+                            const currentMode =
+                              surveys.data?.modes.find(
+                                (mode) => mode.id === currentModeId,
+                              ) || null;
                             recomputeSurveyAttributes(e || null, currentMode);
                           }}
                         />
@@ -529,10 +721,11 @@ function Surveys({
                         }))}
                         onChange={(e) => {
                           onChange(e);
-                          // UNFREEZE on first change; then recompute intersection
-                          if (freezeContextUntilChange)
-                            setFreezeContextUntilChange(false);
-                          const currentType = getValues("type") || null;
+                          const currentTypeId = getValues("type")?.id;
+                          const currentType =
+                            surveyTypes.find(
+                              (type) => type.id === currentTypeId,
+                            ) || null;
                           recomputeSurveyAttributes(currentType, e || null);
                         }}
                       />
@@ -543,7 +736,7 @@ function Surveys({
             )}
           </div>
 
-          <div className="flex-column">
+          <div className="flex-column survey-definition-column">
             {!_.isEmpty(surveyAttributes) && (
               <div className="wfp--form-item" style={{ marginBottom: "1rem" }}>
                 {/* eslint-disable-next-line jsx-a11y/label-has-associated-control */}
@@ -613,4 +806,4 @@ function Surveys({
   );
 }
 
-export default Surveys;
+export default React.forwardRef(Surveys);

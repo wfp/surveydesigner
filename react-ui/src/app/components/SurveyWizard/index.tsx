@@ -28,6 +28,7 @@ import { useTranslation } from "react-i18next";
 import MainLayout from "../Layout";
 import Modules from "../Modules";
 import Surveys from "../Surveys";
+import { SurveysHandle } from "../Surveys/Surveys.interface";
 import Review from "../Review";
 import Generate from "../Generate";
 import DocFetcher from "../DocFetcher";
@@ -44,12 +45,7 @@ import {
 import { savedSurveysActions } from "../../redux/reducers/savedSurveysReducer";
 
 import SurveyTable from "../SurveyTable";
-import {
-  SavedSurvey,
-  SurveyCategory,
-  SurveyMode,
-  SurveyTypes,
-} from "../../types/api";
+import { SavedSurvey } from "../../types/api";
 import { surveyFormActions } from "../../redux/reducers/surveyFormReducer";
 import {
   DeleteSavedSurveyModal,
@@ -119,6 +115,13 @@ function SurveyWizard() {
 
   const [numberOfQuestionsToBeGenerated, setNumberOfQuestionsToBeGenerated] =
     useState(0);
+  const [modulesContextKey, setModulesContextKey] = useState(0);
+  const [moduleCriteriaWereChanged, setModuleCriteriaWereChanged] =
+    useState(false);
+  const handleModuleCriteriaChange = useCallback(() => {
+    setModuleCriteriaWereChanged(true);
+    setModulesContextKey((value) => value + 1);
+  }, []);
   const navigate = useNavigate();
   const location = useLocation();
   const state = (location.state || {}) as {
@@ -188,7 +191,14 @@ function SurveyWizard() {
   useEffect(() => {
     // If a copiedSurvey is present in navigation state, use it directly
     if (state && state.copiedSurvey) {
+      // A share-link copy can be opened from an existing wizard session. Do
+      // not let that session's partially edited definition override the copy
+      // while Surveys initialises its form defaults.
+      dispatch(surveyFormActions.resetSurveyData({}));
+      dispatch(modulesActions.clearModules());
       setSelectedSurveyToEdit(state.copiedSurvey);
+      setModuleCriteriaWereChanged(false);
+      setModulesContextKey((value) => value + 1);
       setIsCreatingSurvey(true);
       return;
     }
@@ -202,6 +212,8 @@ function SurveyWizard() {
             );
             if (selectedSurveyFromCopy) {
               setSelectedSurveyToEdit(selectedSurveyFromCopy);
+              setModuleCriteriaWereChanged(false);
+              setModulesContextKey((value) => value + 1);
               setIsCreatingSurvey(true);
             }
           }
@@ -270,6 +282,8 @@ function SurveyWizard() {
     setGoToStep(0);
     setIsCreatingSurvey(false);
     setSelectedSurveyToEdit(null);
+    setModuleCriteriaWereChanged(false);
+    setModulesContextKey((value) => value + 1);
     dispatch(surveyFormActions.resetSurveyData({}));
   }
 
@@ -302,39 +316,13 @@ function SurveyWizard() {
     }
   };
 
-  type ValueTypes = {
-    category: SurveyCategory | null | undefined;
-    type: SurveyTypes | null | undefined;
-    mode: SurveyMode | null | undefined;
-    attributes: number[] | null;
-  };
-
-  const prevValues = useRef<ValueTypes>({
-    category: null,
-    type: null,
-    mode: null,
-    attributes: null,
-  });
-
-  const currentValues = {
-    category: surveyForm.category,
-    type: surveyForm.type,
-    mode: surveyForm.mode,
-    attributes: surveyForm.attributes,
-  };
-
   const surveyTableRef = useRef<{ clearFilters: () => void }>(null);
-  useEffect(() => {
-    if (step === 1 && !selectedSurveyToEdit) {
-      // Check if any of the four fields have changed
-      if (
-        JSON.stringify(prevValues.current) !== JSON.stringify(currentValues)
-      ) {
-        dispatch(modulesActions.clearModules());
-        prevValues.current = currentValues;
-      }
-    }
-  }, [step, selectedSurveyToEdit, currentValues, dispatch]);
+  const surveysRef = useRef<SurveysHandle>(null);
+  // Survey options are refetched when the organizations change; show that in
+  // the header so the step 1 form doesn't shift down while it loads.
+  const isRefreshingSurveyOptions = useAppSelector(
+    (state) => state.surveys.isLoading && !state.organizations.isLoading,
+  );
 
   const savedSurveyLabelsData = savedSurveys.data
     ? savedSurveys.data.map((survey) =>
@@ -376,7 +364,9 @@ function SurveyWizard() {
                   )
                 : null;
             setIsCreatingSurvey(true);
+            setModulesContextKey((value) => value + 1);
             setSelectedSurveyToEdit(survey || null);
+            setModuleCriteriaWereChanged(false);
           },
           delete: (surveyID: number) => {
             setDeleteSavedSurveyModalOptions({ uuid: surveyID, isOpen: true });
@@ -446,9 +436,11 @@ function SurveyWizard() {
   const step0Content =
     initialRequest || isCreatingSurvey ? (
       <Surveys
+        ref={surveysRef}
         next={next()}
         frontendContent={frontendContent}
         selectedSurveyToEdit={selectedSurveyToEdit}
+        onModuleCriteriaChange={handleModuleCriteriaChange}
       />
     ) : (
       tableContent
@@ -525,6 +517,24 @@ function SurveyWizard() {
                     </span>
                   )}
                 </div>
+                {step === 0 && (initialRequest || isCreatingSurvey) && (
+                  // Reserve the spinner's height so the header doesn't grow
+                  <div
+                    className="d-flex align-items-center"
+                    style={{ minHeight: "2rem", gap: "0.5rem" }}
+                  >
+                    {isRefreshingSurveyOptions && (
+                      <InlineLoading description="loading..." />
+                    )}
+                    <Button
+                      kind="ghost"
+                      small
+                      onClick={() => surveysRef.current?.clearFilters()}
+                    >
+                      {t("surveyWizard.clearFilters")}
+                    </Button>
+                  </div>
+                )}
                 {[1, 2].includes(step) && (
                   <div className="checkbox-row">
                     <div className="d-flex">
@@ -635,7 +645,7 @@ function SurveyWizard() {
                 )}
               </div>
             </ModuleHeader>
-            <ModulesProvider>
+            <ModulesProvider key={modulesContextKey}>
               <ModuleBody className="survey-content">
                 {step === 0 && step0Content}
                 {step === 1 && (
@@ -647,7 +657,9 @@ function SurveyWizard() {
                     setCollapseAllModules={setCollapseAllModules}
                     collapseAllIndicatorAreas={collapseAllIndicatorAreas}
                     setCollapseAllIndicatorAreas={setCollapseAllIndicatorAreas}
-                    selectedSurveyToEdit={selectedSurveyToEdit}
+                    selectedSurveyToEdit={
+                      moduleCriteriaWereChanged ? null : selectedSurveyToEdit
+                    }
                     {...{
                       prvsStep,
                       step,
@@ -663,7 +675,9 @@ function SurveyWizard() {
                     setSelectAll={setSelectAllReview}
                     collapseAll={collapseAllReview}
                     setCollapseAll={setCollapseAllReview}
-                    selectedSurveyToEdit={selectedSurveyToEdit}
+                    selectedSurveyToEdit={
+                      moduleCriteriaWereChanged ? null : selectedSurveyToEdit
+                    }
                     {...{
                       numberOfQuestionsToBeGenerated,
                       setNumberOfQuestionsToBeGenerated,
@@ -703,6 +717,10 @@ function SurveyWizard() {
                         kind="secondary"
                         onClick={() => {
                           setIsCreatingSurvey(true);
+                          setSelectedSurveyToEdit(null);
+                          setModuleCriteriaWereChanged(false);
+                          dispatch(surveyFormActions.resetSurveyData({}));
+                          setModulesContextKey((value) => value + 1);
                           if (
                             surveyTableRef &&
                             surveyTableRef.current &&

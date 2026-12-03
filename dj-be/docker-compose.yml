@@ -1,5 +1,3 @@
-version: "3.9"
-
 x-refs:
   sdconf: &sdconf
     build: .
@@ -9,9 +7,17 @@ x-refs:
     environment:
       - SECRET_KEY
       - ENV
+      - ENABLE_E2E_AUTH
+      - E2E_INIT_DATA
+      - E2E_AUTH_TOKEN
+      - FRONTEND_BASE_DOMAIN
       - DEBUG
       - ALLOWED_HOSTS
       - CORS_ALLOWED_ORIGINS
+      - EXTERNAL_CHOICE_FILE_MAX_BYTES
+      - EXTERNAL_CHOICE_FILE_READ_TIMEOUT_SECONDS
+      - EXTERNAL_CHOICE_FILE_MAX_ROWS
+      - EXTERNAL_CHOICE_FILE_MAX_COLUMNS
       - REDIS_URL
       - POSTGRES_USER
       - POSTGRES_DB

@@ -12,14 +12,6 @@ from questions.models import BaseQuestion
 
 
 class ModuleQueryset(models.QuerySet):
-    def visible_for_user(self, user):
-        if user.is_global_admins_member or user.is_superuser:
-            return self
-        return self.filter(organizations=user.organization)
-
-    def invisible_for_user(self, user):
-        return self.exclude(id__in=self.visible_for_user(user))
-
     def _annotate_organization_ids(self):
         return self.annotate(organization_ids=ArrayAgg("organizations__id"))
 
@@ -31,6 +23,10 @@ class ModuleQueryset(models.QuerySet):
 
 class Module(BaseWFPModelMixin, OrganizationsModelMixin, OrderFieldMixin):
     url = models.URLField(blank=True)
+    relevant = models.TextField(blank=True)
+    relevant_dependencies = models.ManyToManyField(
+        BaseQuestion, related_name="module_relevant_dependencies", blank=True
+    )
     default_submodule_mapping = models.OneToOneField(
         "modules.SubmoduleMapping",
         help_text="This mapping will be used for newly created submodules.",
@@ -50,10 +46,7 @@ class Module(BaseWFPModelMixin, OrganizationsModelMixin, OrderFieldMixin):
 
 
 class SubmoduleQueryset(models.QuerySet):
-    def visible_for_user(self, user):
-        if user.is_global_admins_member or user.is_superuser:
-            return self
-        return self.filter(module__organizations=user.organization)
+    pass
 
 
 class Submodule(BaseWFPModelMixin, OrderFieldMixin):

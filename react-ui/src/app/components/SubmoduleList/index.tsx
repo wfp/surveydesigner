@@ -26,6 +26,7 @@ function SubmoduleList({
   control,
   getRootQuestionsCount,
   numberOfQuestionsToBeGenerated,
+  autoSelectRequired = true,
   selectAll,
   selectedOptions,
   setCollapseAll,
@@ -360,8 +361,11 @@ function SubmoduleList({
 
     const rootQuestionsCount = getRootQuestionsCount(submodules);
     const selectedQuestionsCount = selectedOptions.size
-      ? getSubQuestionsCountFromSelectedOptions(selectedOptions, submodulesMap)
-      : 0;
+      ? Math.max(
+          getSubQuestionsCountFromSelectedOptions(selectedOptions, submodulesMap),
+          subQuestions.length,
+        )
+      : subQuestions.length;
     const initialQuestionCount = rootQuestionsCount + selectedQuestionsCount;
     if (!isChecked) {
       setNumberOfQuestionsToBeGenerated(initialQuestionCount);
@@ -370,7 +374,7 @@ function SubmoduleList({
 
   useEffect(() => {
     calculateInitialNumberOfQuestions(selectAll);
-  }, [submodulesMap, selectedOptions, selectAll]);
+  }, [submodulesMap, selectedOptions, selectAll, subQuestions]);
 
   useEffect(() => {
     const { isChecked } = selectAll;
@@ -451,9 +455,11 @@ function SubmoduleList({
   }, [selectAll]);
 
   useEffect(() => {
+    if (!autoSelectRequired) return;
+
     const requiredItems = allItems.filter((item) => isRequired(item));
     handleSelectForMultipleItems(requiredItems);
-  }, [submodulesMap]);
+  }, [submodulesMap, autoSelectRequired]);
 
   const handleModalRequestClose = () => {
     setSubmoduleModal(null);

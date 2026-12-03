@@ -1,3 +1,4 @@
+import json
 import os
 from datetime import datetime
 
@@ -5,6 +6,7 @@ from core.validators import validate_name, validate_names
 from dal import autocomplete
 from django import forms
 from django.conf import settings
+from django.contrib.auth import get_permission_codename
 from django.forms import Form, ModelForm
 from django.forms.models import BaseInlineFormSet
 from modules.models import Indicator, Submodule
@@ -18,16 +20,111 @@ from questions.const import (
 )
 from questions.models import (
     BaseQuestion,
-    Calculation,
     ChoiceGroupFile,
+    PulldataFile,
     RepeatSection,
     RootQuestion,
     SubQuestion,
     Suffix,
 )
+from questions.recall_period_ordering import order_recall_period_field
 
 
-class SubQuestionAdminModelForm(ModelForm):
+def _user_has_change_permission(user, obj):
+    opts = obj._meta
+    codename = get_permission_codename("change", opts)
+    return user.has_perm(f"{opts.app_label}.{codename}", obj)
+
+
+class ExpressionValidationFormMixin:
+    """Validate expression fields with the shared expression service.
+
+    Every expression field is checked on every save, so an existing invalid
+    record cannot be saved unchanged.
+    """
+
+    expression_model = None
+
+    def get_expression_name(self):
+        return self.cleaned_data.get("name") or self.instance.name
+
+    def validate_expressions(self, fields, **kwargs):
+        # questions.services imports the bulk importer, which imports this module.
+        from questions.services.expression_scope import validate_expression_fields
+
+        previous_name = self.instance.name if self.instance.pk else None
+        issues = validate_expression_fields(
+            {
+                "model": self.expression_model,
+                "id": self.instance.pk,
+                "name": self.get_expression_name(),
+            },
+            {
+                field_name: self.cleaned_data.get(field_name, "")
+                for field_name in fields
+                if field_name in self.cleaned_data
+            },
+            previous_name=previous_name,
+            **kwargs,
+        )
+        self.add_issues(issues)
+        return issues
+
+    def pulldata_file_issues(self, fields):
+        """Check the attached pull data files against pulldata() in ``fields``.
+
+        Call before ``validate_expressions``: adding an error removes that
+        field from ``cleaned_data``. Add the result with ``add_issues``.
+        """
+        if "pulldata_files" not in self.fields:
+            return []
+        from questions.services.pulldata import validate_pulldata_files
+
+        return validate_pulldata_files(
+            {
+                "model": self.expression_model,
+                "id": self.instance.pk,
+                "name": self.get_expression_name(),
+            },
+            {
+                field_name: self.cleaned_data.get(field_name, "")
+                for field_name in fields
+                if field_name in self.cleaned_data
+            },
+            self.cleaned_data.get("pulldata_files") or (),
+        )
+
+    def add_issues(self, issues, *, mark_pulldata=False):
+        pulldata_codes = frozenset()
+        if mark_pulldata:
+            from questions.services.pulldata import PULLDATA_LIVE_ISSUE_CODES
+
+            pulldata_codes = PULLDATA_LIVE_ISSUE_CODES
+        for issue in issues:
+            self.add_error(
+                issue.field if issue.field in self.fields else None, issue.message
+            )
+            if mark_pulldata and issue.code in pulldata_codes:
+                field = self.fields.get(issue.field)
+                if field is None:
+                    continue
+                raw_messages = field.widget.attrs.get(
+                    "data-pulldata-server-errors", "[]"
+                )
+                try:
+                    messages = json.loads(raw_messages)
+                except (TypeError, ValueError):
+                    messages = []
+                if issue.message not in messages:
+                    messages.append(issue.message)
+                field.widget.attrs["data-pulldata-server-errors"] = json.dumps(
+                    messages, ensure_ascii=False
+                )
+
+
+class SubQuestionAdminModelForm(ExpressionValidationFormMixin, ModelForm):
+    expression_model = "SubQuestion"
+
     repeat_sections = forms.ModelMultipleChoiceField(
         queryset=RepeatSection.objects.all(),
         required=False,
@@ -41,6 +138,15 @@ class SubQuestionAdminModelForm(ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        for field_name in ("suffix", "suffix_2"):
+            suffix_field = self.fields.get(field_name)
+            if suffix_field:
+                suffix_field.queryset = suffix_field.queryset.order_by("name")
+
+        recall_period_field = self.fields.get("recall_period")
+        if recall_period_field:
+            order_recall_period_field(recall_period_field)
+
         try:
             self.fields["constraint"].widget.attrs["class"] = "sub_question_constraint"
             self.fields["constraint_message"].widget.attrs[
@@ -77,27 +183,45 @@ class SubQuestionAdminModelForm(ModelForm):
             self.fields["repeat_sections"].queryset = RepeatSection.objects.all()
             self.fields["indicators"].queryset = Indicator.objects.all()
 
-    def check_question_names(self, field_name, field_value, error_message):
-        names = BaseQuestion.get_question_names(field_value)
-        # If there are no ${...} in the string, we consider it valid and return early
-        if not names:
-            return
-        base_questions = BaseQuestion.get_base_questions(names)
-        if not base_questions.exists():
-            self.add_error(
-                field_name,
-                f"Invalid {error_message} - Questions not found: {', '.join(names)}",
-            )
+    def get_root_question(self):
+        root_question = self.cleaned_data.get("root_question")
+        if root_question is None and self.instance.root_question_id:
+            root_question = self.instance.root_question
+        return root_question
+
+    def get_expression_name(self):
+        root_question = self.get_root_question()
+        if root_question is None:
+            return self.instance.name
+        return "".join(
+            [
+                root_question.name,
+                *(
+                    reference.name
+                    for reference in (
+                        self.cleaned_data.get("suffix"),
+                        self.cleaned_data.get("suffix_2"),
+                        self.cleaned_data.get("recall_period"),
+                    )
+                    if reference
+                ),
+            ]
+        )
+
+    def get_expression_type(self):
+        suffix = self.cleaned_data.get("suffix_2") or self.cleaned_data.get("suffix")
+        if suffix:
+            return suffix.type
+        root_question = self.get_root_question()
+        return root_question.type if root_question else ""
 
     def clean(self):
+        from questions.services.expression_validation import QUESTION_EXPRESSION_FIELDS
+
         super().clean()
         suffix = self.cleaned_data.get("suffix")
         suffix_2 = self.cleaned_data.get("suffix_2")
         recall_period = self.cleaned_data.get("recall_period")
-        constraint = self.cleaned_data.get("constraint")
-        relevant = self.cleaned_data.get("relevant")
-        choice_filter = self.cleaned_data.get("choice_filter")
-        calculation = self.cleaned_data.get("calculation")
 
         if not (suffix or recall_period):
             self.add_error("", "Suffix or Recall Period have to be selected.")
@@ -108,17 +232,16 @@ class SubQuestionAdminModelForm(ModelForm):
         if suffix and suffix_2 and suffix == suffix_2:
             self.add_error("", "Suffix cannot be the same as Suffix 2.")
 
-        if constraint:
-            self.check_question_names("constraint", constraint, "constraint")
-
-        if relevant:
-            self.check_question_names("relevant", relevant, "relevant")
-
-        if choice_filter:
-            self.check_question_names("choice_filter", choice_filter, "choice filter")
-
-        if calculation:
-            self.check_question_names("calculation", calculation, "calculation")
+        pulldata_issues = self.pulldata_file_issues(QUESTION_EXPRESSION_FIELDS)
+        self.validate_expressions(
+            QUESTION_EXPRESSION_FIELDS,
+            question_type=self.get_expression_type(),
+            repeats=[
+                repeat_section.name
+                for repeat_section in self.cleaned_data.get("repeat_sections") or ()
+            ],
+        )
+        self.add_issues(pulldata_issues, mark_pulldata=True)
         return self.cleaned_data
 
 
@@ -136,29 +259,46 @@ class SuffixAdminForm(ModelForm):
         return data
 
 
-class CalculationAdminModelForm(ModelForm):
-    def clean_calculation(self):
+class CalculationAdminModelForm(ExpressionValidationFormMixin, ModelForm):
+    expression_model = "Calculation"
+
+    def clean(self):
+        from questions.services.expression_validation import analyse_expression
+
+        super().clean()
+        if "calculation" not in self.cleaned_data:
+            return self.cleaned_data
+
         calculation = self.cleaned_data["calculation"]
-
-        question_names = Calculation.get_question_names(calculation)
-        base_questions = Calculation.get_base_questions(question_names)
-
-        if not question_names:
+        # Calculations are not survey nodes, so they cannot be part of a cycle.
+        issues = self.validate_expressions(("calculation",), check_cycles=False)
+        if not issues and not analyse_expression(calculation.strip()).references:
             message = f"No questions found in calculation: {calculation}"
             self.add_error("calculation", message)
-
-        missing_questions = [
-            question_name
-            for question_name in question_names
-            if question_name not in {question.name for question in base_questions}
-        ]
-        if missing_questions:
-            message = f"Questions not found: {', '.join(missing_questions)}"
-            self.add_error("calculation", message)
-        return calculation
+        return self.cleaned_data
 
 
-class RootQuestionAdminModelForm(ModelForm):
+class RepeatSectionAdminModelForm(ExpressionValidationFormMixin, ModelForm):
+    expression_model = "RepeatSection"
+
+    def clean(self):
+        from questions.services.expression_validation import REPEAT_EXPRESSION_FIELDS
+
+        super().clean()
+        # A repeat's count and relevance are evaluated outside the repeat.
+        self.validate_expressions(
+            REPEAT_EXPRESSION_FIELDS,
+            members=[
+                base_question.name
+                for base_question in self.cleaned_data.get("questions") or ()
+            ],
+        )
+        return self.cleaned_data
+
+
+class RootQuestionAdminModelForm(ExpressionValidationFormMixin, ModelForm):
+    expression_model = "RootQuestion"
+
     repeat_sections = forms.ModelMultipleChoiceField(
         queryset=RepeatSection.objects.all(),
         required=False,
@@ -225,32 +365,13 @@ class RootQuestionAdminModelForm(ModelForm):
             self.fields["repeat_sections"].queryset = RepeatSection.objects.all()
             self.fields["indicators"].queryset = Indicator.objects.all()
 
-        if self.fields.get("submodule"):
-            self.fields["submodule"].queryset = Submodule.objects.visible_for_user(
-                self.user
-            )
-
-    def check_question_names(self, field_name, field_value, error_message):
-        names = BaseQuestion.get_question_names(field_value)
-        # If there are no ${...} in the string, we consider it valid and return early
-        if not names:
-            return
-        base_questions = BaseQuestion.get_base_questions(names)
-        if not base_questions.exists():
-            self.add_error(
-                field_name,
-                f"Invalid {error_message} - Questions not found: {', '.join(names)}",
-            )
-
     def clean(self):
+        from questions.services.expression_validation import QUESTION_EXPRESSION_FIELDS
+
         super().clean()
         type_ = self.cleaned_data.get("type")
         choices = self.cleaned_data.get("choices")
         choices_file = self.cleaned_data.get("choices_file")
-        constraint = self.cleaned_data.get("constraint")
-        relevant = self.cleaned_data.get("relevant")
-        choice_filter = self.cleaned_data.get("choice_filter")
-        calculation = self.cleaned_data.get("calculation")
 
         if type_:
             if type_ in (QuestionType.SELECT_ONE, QuestionType.SELECT_MULTIPLE):
@@ -273,17 +394,16 @@ class RootQuestionAdminModelForm(ModelForm):
                         "Cannot set both 'choices' and 'choices_file'. Use 'choices_file' for file-based question types.",
                     )
 
-        if constraint:
-            self.check_question_names("constraint", constraint, "constraint")
-
-        if relevant:
-            self.check_question_names("relevant", relevant, "relevant")
-
-        if choice_filter:
-            self.check_question_names("choice_filter", choice_filter, "choice filter")
-
-        if calculation:
-            self.check_question_names("calculation", calculation, "calculation")
+        pulldata_issues = self.pulldata_file_issues(QUESTION_EXPRESSION_FIELDS)
+        self.validate_expressions(
+            QUESTION_EXPRESSION_FIELDS,
+            question_type=type_ or self.instance.type,
+            repeats=[
+                repeat_section.name
+                for repeat_section in self.cleaned_data.get("repeat_sections") or ()
+            ],
+        )
+        self.add_issues(pulldata_issues, mark_pulldata=True)
         return self.cleaned_data
 
 
@@ -303,7 +423,22 @@ class NestedSuffixForm(ModelForm):
 
         suffix_names = suffix_names.split(",")
 
-        self.cleaned_data["suffixes"] = Suffix.objects.filter(name__in=suffix_names)
+        suffixes = Suffix.objects.filter(name__in=suffix_names)
+        user = getattr(self, "user", None)
+        if user:
+            unauthorized_suffixes = [
+                suffix.name
+                for suffix in suffixes
+                if not _user_has_change_permission(user, suffix)
+            ]
+            if unauthorized_suffixes:
+                self.add_error(
+                    "",
+                    "You do not have permission to change: "
+                    + ", ".join(unauthorized_suffixes),
+                )
+
+        self.cleaned_data["suffixes"] = suffixes
         return self.cleaned_data
 
     def save(self, commit=True):
@@ -319,6 +454,12 @@ class NestedSuffixForm(ModelForm):
 
 class SubQuestionProxyForm(ModelForm):
     root_question_ids = forms.CharField(widget=forms.HiddenInput(), required=False)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        recall_period_field = self.fields.get("recall_period")
+        if recall_period_field:
+            order_recall_period_field(recall_period_field)
 
     def clean(self):
         super().clean()
@@ -347,6 +488,31 @@ class SubQuestionProxyForm(ModelForm):
 
         root_question_ids = root_question_ids.split(",")
         root_questions = RootQuestion.objects.filter(id__in=root_question_ids)
+        user = getattr(self, "user", None)
+        if user:
+            unauthorized_suffixes = [
+                suffix.name
+                for suffix in (suffix, suffix_2)
+                if suffix and not _user_has_change_permission(user, suffix)
+            ]
+            if unauthorized_suffixes:
+                self.add_error(
+                    "",
+                    "You do not have permission to change: "
+                    + ", ".join(unauthorized_suffixes),
+                )
+
+            unauthorized_questions = [
+                root_question.name
+                for root_question in root_questions
+                if not _user_has_change_permission(user, root_question)
+            ]
+            if unauthorized_questions:
+                self.add_error(
+                    "",
+                    "You do not have permission to change: "
+                    + ", ".join(unauthorized_questions),
+                )
 
         for root_question in root_questions:
             full_name = f"{root_question.name}{partial_name}"
@@ -365,9 +531,10 @@ class SubQuestionProxyForm(ModelForm):
         suffix_2 = self.cleaned_data["suffix_2"]
         recall_period = self.cleaned_data["recall_period"]
         label = self.cleaned_data["label"]
+        user = getattr(self, "user", None)
 
         for root_question in root_questions:
-            root_question.updated_by = self.user
+            root_question.updated_by = user
             root_question.save()
             sub_question = SubQuestion.objects.create(
                 root_question=root_question,
@@ -375,6 +542,8 @@ class SubQuestionProxyForm(ModelForm):
                 suffix_2=suffix_2,
                 recall_period=recall_period,
                 label=label,
+                created_by=user,
+                updated_by=user,
             )
 
             sub_questions_created.append(sub_question)
@@ -612,12 +781,64 @@ class ChoiceGroupFileAdminModelForm(ModelForm):
     def clean_csv_file(self):
         csv_file = self.cleaned_data.get("csv_file")
         if csv_file:
-            max_size = 10 * 1024 * 1024
+            max_size = settings.EXTERNAL_CHOICE_FILE_MAX_BYTES
             if csv_file.size > max_size:
                 raise forms.ValidationError(
-                    f"File size exceeds the maximum allowed size of 10MB. Current file size: {csv_file.size / (1024 * 1024):.2f}MB"
+                    f"File size exceeds the maximum allowed size of {max_size / (1024 * 1024):g}MB. Current file size: {csv_file.size / (1024 * 1024):.2f}MB"
                 )
         return csv_file
+
+
+class PulldataFileAdminForm(ModelForm):
+    class Meta:
+        model = PulldataFile
+        fields = ("file", "description")
+
+    def clean_file(self):
+        from questions.services.pulldata import (
+            find_duplicate_pulldata_file,
+            pulldata_filename_error,
+            pulldata_stem,
+        )
+        from questions.services.pulldata_csv import (
+            PulldataHeaderError,
+            read_pulldata_headers,
+        )
+
+        uploaded = self.cleaned_data.get("file")
+        if uploaded and "file" in self.changed_data:
+            filename = os.path.basename(uploaded.name)
+            error = pulldata_filename_error(filename)
+            if error:
+                raise forms.ValidationError(error)
+            max_size = settings.EXTERNAL_CHOICE_FILE_MAX_BYTES
+            if uploaded.size > max_size:
+                raise forms.ValidationError(
+                    f"File size exceeds the maximum allowed size of {max_size / (1024 * 1024):g}MB. Current file size: {uploaded.size / (1024 * 1024):.2f}MB"
+                )
+            try:
+                read_pulldata_headers(uploaded, filename=filename)
+            except PulldataHeaderError as exc:
+                raise forms.ValidationError(str(exc)) from exc
+            duplicate = None
+            if not self.instance.pk:
+                _digest, duplicate = find_duplicate_pulldata_file(uploaded)
+            if duplicate is not None:
+                self.duplicate_file = duplicate
+                message = (
+                    f"A byte-identical CSV already exists as '{duplicate.filename}' "
+                    f"(asset #{duplicate.pk}). Use the existing asset instead of "
+                    "creating another upload."
+                )
+                if duplicate.filename != filename:
+                    message += (
+                        f" The existing file's pulldata() stem is "
+                        f"'{pulldata_stem(duplicate.filename)}'; if your formula "
+                        f"uses '{pulldata_stem(filename)}', change its first "
+                        f"argument to '{pulldata_stem(duplicate.filename)}'."
+                    )
+                raise forms.ValidationError(message, code="duplicate_upload")
+        return uploaded
 
 
 class DownloadTemplateForm(Form):
@@ -773,8 +994,6 @@ class ImportRowForm(Form):
         name = cd.get("name")
         type_ = cd.get("type")
         choice_list = cd.get("choice_list")
-        relevant = cd.get("relevant")
-        constraint = cd.get("constraint")
         submodule_name = cd.get("submodule_name")
         module_name = cd.get("module_name")
         calculation = cd.get("calculation")
@@ -794,29 +1013,13 @@ class ImportRowForm(Form):
         if type_ == "repeat" and not repeat_count:
             self.add_error("repeat_count", "This field is required.")
 
-        if calculation:
-            self.cleaned_data["calculation_dependencies"] = (
-                BaseQuestion.get_question_names(calculation)
-            )
-
-        if relevant:
-            self.cleaned_data["relevant_dependencies"] = (
-                BaseQuestion.get_question_names(relevant)
-            )
-
-        if constraint:
-            self.cleaned_data["constraint_dependencies"] = (
-                BaseQuestion.get_question_names(constraint)
-            )
-
-        if repeat_count:
-            self.cleaned_data["repeat_count_dependencies"] = (
-                BaseQuestion.get_question_names(repeat_count)
-            )
-
         if submodule_name:
             submodule = Submodule.objects.filter(name__iexact=submodule_name).first()
-            if submodule and module_name and submodule.module.name != module_name:
+            if (
+                submodule
+                and module_name
+                and submodule.module.name.casefold() != module_name.casefold()
+            ):
                 self.add_error(
                     "submodule_name",
                     f"Submodule ({submodule_name}) already exists and does not belong to the {module_name} module.",

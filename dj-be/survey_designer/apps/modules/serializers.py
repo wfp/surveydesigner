@@ -103,7 +103,15 @@ class ModuleSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Module
-        fields = ("id", "label", "description", "submodules", "url", "organizations")
+        fields = (
+            "id",
+            "label",
+            "description",
+            "submodules",
+            "url",
+            "relevant",
+            "organizations",
+        )
 
 
 class IndicatorAreaSerializer(serializers.ModelSerializer):
@@ -177,7 +185,7 @@ class UploadXLSFormSerializer(GenerateXLSFormSerializer):
     project_id = serializers.IntegerField(allow_null=True)
 
 
-class SubmodulesOrderValidationSerializer(serializers.Serializer):
+class SubmoduleCompositionValidationSerializer(serializers.Serializer):
     messages = serializers.ListField(child=serializers.CharField())
 
     class Meta:

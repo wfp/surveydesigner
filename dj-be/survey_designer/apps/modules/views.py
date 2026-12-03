@@ -1,4 +1,6 @@
 import io
+import json
+import logging
 import os
 import uuid
 import zipfile
@@ -8,13 +10,18 @@ from xml.etree import ElementTree as ET
 import django_rq
 import requests
 from accounts.models import UserAPISiteAPITypes
+from core.organization_scope import (
+    filter_for_selected_organizations,
+    get_selected_organization_ids,
+    validate_scoped_ids,
+)
 from django.contrib.postgres.aggregates import ArrayAgg
 from django.core.files.base import ContentFile
 from django.db.models import BooleanField, Count, OuterRef, Prefetch, Q, Subquery, Value
 from django.http import HttpResponse, JsonResponse
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import cache_page
-from django.views.decorators.vary import vary_on_cookie
+from django.views.decorators.vary import vary_on_cookie, vary_on_headers
 from django_rq import job
 from documents.models import Document
 from drf_spectacular.utils import (
@@ -35,6 +42,7 @@ from modules.models import (
     SubmoduleMappingSurveyAttribute,
     SubmoduleMappingSurveyMode,
     SubmoduleMappingSurveyType,
+    SubmoduleRequiredGroup,
 )
 from modules.serializers import (
     GenerateXLSFormSerializer,
@@ -43,12 +51,30 @@ from modules.serializers import (
     SubmoduleWithQuestionsSerializer,
     UploadXLSFormSerializer,
 )
-from modules.services import SubmodulesOrderValidator
+from modules.services import SubmoduleCompositionValidator
 from organization.models import Organization
-from questions.models import BaseQuestion, RepeatSection, RootQuestion, SubQuestion
-from questions.services import DocConversion, XLSForm, XMLConversion
+from questions.models import (
+    BaseQuestion,
+    Choice,
+    RepeatSection,
+    RootQuestion,
+    SubQuestion,
+)
+from questions.services import (
+    ArtifactInfrastructureError,
+    ArtifactInputError,
+    DocConversion,
+    ValidationIssue,
+    ValidationResult,
+    ValidatorInfrastructureError,
+    XLSForm,
+    XMLConversion,
+    build_generated_artifact,
+    failed_validation_result,
+    validate_generated_artifact,
+)
 from rest_framework import serializers, status
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import APIException, ValidationError
 from rest_framework.generics import GenericAPIView
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -56,7 +82,9 @@ from rest_framework.views import APIView
 from rest_framework.viewsets import ModelViewSet
 from rq.exceptions import NoSuchJobError
 from rq.job import Job
-from surveys.models import Survey
+from surveys.models import Survey, SurveyType
+
+logger = logging.getLogger(__name__)
 
 
 @job("generate-doc")
@@ -74,11 +102,179 @@ def generate_docx(data, user):
     return doc_model.id
 
 
-def get_xlsx_from_request(get_serializer, request, as_wb=False):
-    serializer = get_serializer(data=request.data)
-    serializer.is_valid(raise_exception=True)
-    data = serializer.validated_data
-    return get_xlsx_from_data(data, as_wb=as_wb)
+def _validation_issues_from_detail(detail, field=None):
+    if isinstance(detail, dict):
+        issues = []
+        for key, value in detail.items():
+            issues.extend(_validation_issues_from_detail(value, field=str(key)))
+        return issues
+    if isinstance(detail, (list, tuple)):
+        issues = []
+        for value in detail:
+            issues.extend(_validation_issues_from_detail(value, field=field))
+        return issues
+    return [
+        ValidationIssue(
+            code="INPUT_INVALID",
+            layer="composition",
+            severity="error",
+            message=str(detail),
+            field=field,
+        )
+    ]
+
+
+def prepare_validated_artifact(get_serializer, request):
+    """Build and validate one exact artifact before an action has side effects."""
+
+    try:
+        serializer = get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        validate_generation_scope(request, data)
+    except APIException as exc:
+        result = ValidationResult(
+            valid=False,
+            errors=tuple(_validation_issues_from_detail(exc.detail)),
+        )
+        return None, None, result, status.HTTP_400_BAD_REQUEST
+
+    try:
+        xlsx_form = get_xlsx_from_data(data, as_wb=True)
+        artifact = build_generated_artifact(xlsx_form)
+    except ArtifactInputError as exc:
+        return (
+            data,
+            None,
+            failed_validation_result(exc.issue),
+            status.HTTP_400_BAD_REQUEST,
+        )
+    except ArtifactInfrastructureError as exc:
+        issue = exc.issue or ValidationIssue(
+            code="ARTIFACT_UNAVAILABLE",
+            layer="composition",
+            severity="error",
+            message=str(exc),
+        )
+        return (
+            data,
+            None,
+            failed_validation_result(issue),
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+    except Exception as exc:
+        issue = ValidationIssue(
+            code="ARTIFACT_GENERATION_FAILED",
+            layer="composition",
+            severity="error",
+            message=f"Unable to generate the survey artifact: {exc}",
+        )
+        return (
+            data,
+            None,
+            failed_validation_result(issue),
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+
+    try:
+        result = validate_generated_artifact(artifact, converter_cls=XMLConversion)
+    except ValidatorInfrastructureError as exc:
+        issue = ValidationIssue(
+            code="VALIDATOR_UNAVAILABLE",
+            layer="validator",
+            severity="error",
+            message=str(exc),
+        )
+        return (
+            data,
+            xlsx_form,
+            failed_validation_result(issue, artifact_hash=artifact.artifact_hash),
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+    except Exception as exc:
+        issue = ValidationIssue(
+            code="VALIDATOR_FAILURE",
+            layer="validator",
+            severity="error",
+            message=f"Survey validation could not complete: {exc}",
+        )
+        return (
+            data,
+            xlsx_form,
+            failed_validation_result(issue, artifact_hash=artifact.artifact_hash),
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+
+    return (
+        data,
+        xlsx_form,
+        result,
+        (status.HTTP_200_OK if result.valid else status.HTTP_400_BAD_REQUEST),
+    )
+
+
+def _validation_response(result, http_status):
+    return Response(result.as_dict(), status=http_status)
+
+
+def _validation_payload(result):
+    return result.as_dict()
+
+
+def _add_validation_headers(response, result):
+    warnings = json.dumps(
+        [warning.as_dict() for warning in result.warnings], separators=(",", ":")
+    )
+    response["X-Survey-Validation-Warnings"] = warnings
+    # Keep a short generic alias for clients that do not use the product prefix.
+    response["X-Validation-Warnings"] = warnings
+    response["X-Survey-Artifact-Hash"] = result.artifact_hash
+    return response
+
+
+INDICATOR_ORGANIZATION_RELATIONS = (
+    "questions__root_question__submodule__module__organizations",
+    "questions__sub_question__root_question__submodule__module__organizations",
+    "questions__repeat_section__submodule__module__organizations",
+    "mapping__survey_types__organizations",
+    "mapping__survey_attributes__organizations",
+)
+
+
+def validate_generation_scope(request, data):
+    """Validate all submitted content before generation or other side effects."""
+    organization_ids = get_selected_organization_ids(request)
+    submodule_ids = set(data.get("submodules", [])) | set(
+        data.get("submodules_order", [])
+    )
+    validate_scoped_ids(
+        Submodule.objects.all(),
+        submodule_ids,
+        organization_ids,
+        relations="module__organizations",
+        field_name="submodules",
+    )
+    validate_scoped_ids(
+        SubQuestion.objects.all(),
+        data.get("sub_questions", []),
+        organization_ids,
+        relations="root_question__submodule__module__organizations",
+        field_name="sub_questions",
+    )
+    validate_scoped_ids(
+        Indicator.objects.all(),
+        data.get("indicators", []),
+        organization_ids,
+        relations=INDICATOR_ORGANIZATION_RELATIONS,
+        field_name="indicators",
+    )
+    survey_type = data.get("survey_type_id")
+    validate_scoped_ids(
+        SurveyType.objects.all(),
+        [survey_type.pk] if survey_type else [],
+        organization_ids,
+        field_name="survey_type",
+    )
 
 
 def get_xlsx_from_data(data, as_wb=False):
@@ -99,6 +295,7 @@ def get_xlsx_from_data(data, as_wb=False):
         languages=languages,
         indicators=indicators,
         protected=protected,
+        survey_type_name=survey_type.name if survey_type else None,
     )
     return xls_form.generate() if not as_wb else xls_form
 
@@ -124,22 +321,35 @@ class UploadXLSForm(GenericAPIView):
     permission_classes = [IsAuthenticated]
     serializer_class = UploadXLSFormSerializer
 
-    def _handle_bad_response(self, response):
+    def _get_response_error_details(self, response):
         try:
-            details = response.json()
-        except JSONDecodeError:
-            details = {}
+            return response.json()
+        except (JSONDecodeError, ValueError):
+            response_text = getattr(response, "text", "") or ""
+            return {"response": response_text[:2000]}
+
+    def _handle_bad_response(self, response, service_name, action):
+        details = self._get_response_error_details(response)
+        logger.warning(
+            "%s publish failed while trying to %s. status=%s url=%s details=%s",
+            service_name,
+            action,
+            response.status_code,
+            getattr(response, "url", ""),
+            details,
+        )
 
         raise ValidationError(
             detail={
-                "message": "Error Occurred",
+                "message": f"{service_name} rejected the survey while trying to {action}.",
                 "details": details,
                 "code": response.status_code,
+                "service": service_name,
             }
         )
 
-    def handle_kobo(self, url, xlsx_form, xlsx_file, token):
-        name = xlsx_form.id_name
+    def handle_kobo(self, url, artifact, token):
+        name = artifact.form_name
 
         response = requests.post(
             f"{url}?format=json",
@@ -148,7 +358,7 @@ class UploadXLSForm(GenericAPIView):
         )
 
         if not response.ok:
-            self._handle_bad_response(response)
+            self._handle_bad_response(response, "Kobo", "create the form asset")
 
         data = response.json()
         uid = data["uid"]
@@ -156,26 +366,31 @@ class UploadXLSForm(GenericAPIView):
         upload_response = requests.post(
             "https://kobo.humanitarianresponse.info/api/v2/imports/",
             data={"assetUid": uid, "destination": data["url"], "name": name},
-            files={"file": (f"{name}.xlsx", xlsx_file)},
+            files={"file": (f"{name}.xlsx", artifact.xlsx_bytes)},
             headers={"Authorization": f"Token {token}"},
         )
 
         if not upload_response.ok:
-            self._handle_bad_response(upload_response)
+            self._handle_bad_response(
+                upload_response, "Kobo", "import the generated XLSForm"
+            )
 
         preview_url = f"https://kobo.humanitarianresponse.info/#/forms/{uid}/landing"
 
         return Response({"preview_url": preview_url})
 
-    def handle_ona(self, site, url, xlsx_form, xlsx_file, token):
+    def handle_ona(self, site, url, artifact, token):
         response = requests.post(
             url,
-            files={"xls_file": (f"{xlsx_form.id_name}.xlsx", xlsx_file)},
+            files={"xls_file": (f"{artifact.form_name}.xlsx", artifact.xlsx_bytes)},
             headers={"Authorization": f"Token {token}"},
         )
 
         if not response.ok:
-            self._handle_bad_response(response)
+            service_name = "Moda" if site.is_moda else "Ona"
+            self._handle_bad_response(
+                response, service_name, "upload the generated XLSForm"
+            )
 
         data = response.json()
 
@@ -183,7 +398,7 @@ class UploadXLSForm(GenericAPIView):
             "preview_url": data.get("enketo_preview_url", ""),
         }
 
-        external_files = getattr(xlsx_form, "external_files", {})
+        external_files = artifact.external_files
         if site.is_moda and external_files:
             uploaded_files = self._upload_moda_metadata(
                 site, token, data, external_files
@@ -210,38 +425,21 @@ class UploadXLSForm(GenericAPIView):
         }
         uploaded_files = []
 
-        for file_name, field_file in external_files.items():
-            if not field_file:
+        for file_name, file_bytes in external_files.items():
+            if not file_bytes:
                 continue
 
-            try:
-                field_file.open("rb")
-            except FileNotFoundError:
-                raise ValidationError(
-                    {"message": f"Choices file '{file_name}' could not be found."}
-                )
-            except Exception as exc:
-                raise ValidationError(
-                    {
-                        "message": f"Unable to open choices file '{file_name}' for Moda metadata upload: {exc}"
-                    }
-                )
-
-            try:
-                file_obj = getattr(field_file, "file", field_file)
-                files = {
-                    "xform": (None, str(form_id)),
-                    "data_type": (None, "media"),
-                    "data_value": (None, file_name),
-                    "data_file": (file_name, file_obj, "text/csv"),
-                }
-                response = requests.post(
-                    metadata_url,
-                    headers=headers,
-                    files=files,
-                )
-            finally:
-                field_file.close()
+            files = {
+                "xform": (None, str(form_id)),
+                "data_type": (None, "media"),
+                "data_value": (None, file_name),
+                "data_file": (file_name, io.BytesIO(file_bytes), "text/csv"),
+            }
+            response = requests.post(
+                metadata_url,
+                headers=headers,
+                files=files,
+            )
 
             if not response.ok:
                 self._handle_moda_metadata_error(response, file_name)
@@ -251,16 +449,21 @@ class UploadXLSForm(GenericAPIView):
         return uploaded_files
 
     def _handle_moda_metadata_error(self, response, file_name):
-        try:
-            details = response.json()
-        except JSONDecodeError:
-            details = {}
+        details = self._get_response_error_details(response)
+        logger.warning(
+            "Moda metadata upload failed. status=%s url=%s file=%s details=%s",
+            response.status_code,
+            getattr(response, "url", ""),
+            file_name,
+            details,
+        )
 
         raise ValidationError(
             detail={
                 "message": f"Failed to upload metadata file '{file_name}' to Moda.",
                 "details": details,
                 "code": response.status_code,
+                "service": "Moda",
             }
         )
 
@@ -282,16 +485,27 @@ class UploadXLSForm(GenericAPIView):
 
     @extend_schema(responses={200: upload_xls_form_response})
     def post(self, request, *args, **kwargs):
-        serializer = self.get_serializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        data = serializer.validated_data
-        xlsx_form = get_xlsx_from_data(data, as_wb=True)
-        xlsx_file = xlsx_form.generate()
+        data, _, validation, validation_status = prepare_validated_artifact(
+            self.get_serializer, request
+        )
+        if not validation.valid:
+            return _validation_response(validation, validation_status)
+
+        artifact = validation.artifact
 
         api_key_id = data.get("id")
         project_id = data.get("project_id")
 
         api_configuration = self.request.user.api_keys.filter(id=api_key_id).first()
+        if not api_configuration or not api_configuration.site:
+            raise ValidationError(
+                {
+                    "message": "The selected publishing site is not configured.",
+                    "details": {
+                        "site": "Select a configured API key before publishing."
+                    },
+                }
+            )
         site = api_configuration.site
 
         if site.is_ona and not project_id:
@@ -311,11 +525,15 @@ class UploadXLSForm(GenericAPIView):
         token = api_configuration.get_key()
 
         if site.is_kobo:
-            return self.handle_kobo(url, xlsx_form, xlsx_file, token)
+            response = self.handle_kobo(url, artifact, token)
+            response.data.update(_validation_payload(validation))
+            return response
         if site.is_ona:
-            return self.handle_ona(site, url, xlsx_form, xlsx_file, token)
+            response = self.handle_ona(site, url, artifact, token)
+            response.data.update(_validation_payload(validation))
+            return response
 
-        return ValidationError({"message": "Site is not configured."})
+        raise ValidationError({"message": "Site is not configured."})
 
 
 generate_doc_form_response = OpenApiResponse(
@@ -335,6 +553,7 @@ class GenerateDocForm(GenericAPIView):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
+        validate_generation_scope(request, data)
         user = request.user
         queue = django_rq.get_queue("generate-doc")
         job = queue.enqueue(generate_docx, data=data, user=user)
@@ -409,43 +628,62 @@ class GenerateXLSForm(GenericAPIView):
 
     @extend_schema(responses={200: generate_xls_form_response})
     def post(self, request, *args, **kwargs):
-        xlsx_form = get_xlsx_from_request(self.get_serializer, request, as_wb=True)
-        xlsx_bytes = xlsx_form.generate()
+        _, _, validation, validation_status = prepare_validated_artifact(
+            self.get_serializer, request
+        )
+        if not validation.valid:
+            # Even with responseType=blob, invalid artifacts are always JSON.
+            return _validation_response(validation, validation_status)
 
-        external_files = getattr(xlsx_form, "external_files", {})
+        artifact = validation.artifact
+        external_files = artifact.external_files
         if external_files:
             zip_buffer = io.BytesIO()
-            with zipfile.ZipFile(zip_buffer, "w", zipfile.ZIP_DEFLATED) as zip_file:
-                zip_file.writestr("survey.xlsx", xlsx_bytes)
-                for filename, file_obj in external_files.items():
-                    try:
-                        data = PreviewXLSForm._read_file_content(file_obj)
-                        if data:
-                            zip_file.writestr(filename, data)
-                        else:
-                            return JsonResponse(
-                                {"detail": f"File {filename} read as empty."},
-                                status=status.HTTP_400_BAD_REQUEST,
-                            )
-                    except Exception as e:
-                        return JsonResponse(
-                            {"detail": f"Error reading external file {filename}: {e}"},
-                            status=status.HTTP_400_BAD_REQUEST,
-                        )
+            try:
+                with zipfile.ZipFile(zip_buffer, "w", zipfile.ZIP_DEFLATED) as zip_file:
+                    zip_file.writestr("survey.xlsx", artifact.xlsx_bytes)
+                    for filename, file_bytes in external_files.items():
+                        zip_file.writestr(filename, file_bytes)
+            except Exception as exc:
+                issue = ValidationIssue(
+                    code="ARTIFACT_SERIALIZATION_FAILURE",
+                    layer="storage",
+                    severity="error",
+                    message=f"Unable to package the validated survey artifact: {exc}",
+                )
+                return _validation_response(
+                    failed_validation_result(
+                        issue, artifact_hash=validation.artifact_hash
+                    ),
+                    status.HTTP_503_SERVICE_UNAVAILABLE,
+                )
 
             response = HttpResponse(
                 zip_buffer.getvalue(),
                 content_type="application/zip",
             )
             response["Content-Disposition"] = "attachment; filename=survey.zip"
-            return response
+            return _add_validation_headers(response, validation)
 
         response = HttpResponse(
-            xlsx_bytes,
+            artifact.xlsx_bytes,
             content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         )
         response["Content-Disposition"] = "attachment; filename=survey.xlsx"
-        return response
+        return _add_validation_headers(response, validation)
+
+
+class ValidateXLSForm(GenericAPIView):
+    """Validate the exact generated artifact without storage or network effects."""
+
+    serializer_class = GenerateXLSFormSerializer
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, *args, **kwargs):
+        _, _, validation, validation_status = prepare_validated_artifact(
+            self.get_serializer, request
+        )
+        return _validation_response(validation, validation_status)
 
 
 preview_xls_form_response = OpenApiResponse(
@@ -474,64 +712,40 @@ class PreviewXLSForm(GenericAPIView):
     serializer_class = GenerateXLSFormSerializer
     permission_classes = [IsAuthenticated]
 
-    @staticmethod
-    def _read_file_content(file_obj):
-        """
-        Read file content regardless of whether we received a FieldFile or ContentFile.
-        """
-        if hasattr(file_obj, "open"):
-            file_obj.open("rb")
-            try:
-                data = file_obj.read()
-            finally:
-                file_obj.close()
-        else:
-            data = file_obj.read()
-            if hasattr(file_obj, "seek"):
-                file_obj.seek(0)
-        return data
-
     @extend_schema(responses={200: preview_xls_form_response})
     def post(self, request, *args, **kwargs):
-        xlsx_form = get_xlsx_from_request(self.get_serializer, request, as_wb=True)
-        xlsx_b = io.BytesIO(xlsx_form.generate())
-        xml_conversion = XMLConversion(xlsx_b)
-        xml_data = xml_conversion.run()
+        _, _, validation, validation_status = prepare_validated_artifact(
+            self.get_serializer, request
+        )
+        if not validation.valid:
+            return _validation_response(validation, validation_status)
+
+        artifact = validation.artifact
+        xml_data = artifact.xml
 
         url = ""
         enketo_url = ""
-        external_files = getattr(xlsx_form, "external_files", {})
-        if xml_data:
-            preview_id = uuid.uuid4().hex
-            storage_prefix = os.path.join("previews", preview_id)
+        external_files = artifact.external_files
+        preview_id = uuid.uuid4().hex
+        storage_prefix = os.path.join("previews", preview_id)
+
+        try:
             survey = Survey.objects.create()
             storage = survey.file.storage
 
             file_url_map = {}
-            for filename, file_obj in external_files.items():
-                if not filename or not file_obj:
-                    continue
-                try:
-                    data = self._read_file_content(file_obj)
-                except FileNotFoundError:
-                    continue
-                if data is None:
-                    continue
-
+            for filename, file_bytes in external_files.items():
                 storage_path = storage.save(
-                    f"{storage_prefix}/{filename}", ContentFile(data)
+                    f"{storage_prefix}/{filename}", ContentFile(file_bytes)
                 )
                 file_url_map[filename] = storage.url(storage_path)
 
             xml_input = (
                 xml_data.encode("utf-8") if isinstance(xml_data, str) else xml_data
             )
-            try:
-                root = ET.fromstring(xml_input)
-            except (ET.ParseError, ValueError):
-                root = None
+            root = ET.fromstring(xml_input)
 
-            if root is not None and file_url_map:
+            if file_url_map:
                 ns = {
                     "xf": "http://www.w3.org/2002/xforms",
                     "h": "http://www.w3.org/1999/xhtml",
@@ -559,13 +773,25 @@ class PreviewXLSForm(GenericAPIView):
             survey.file.save(file_name, ContentFile(xml_bytes))
             url = survey.file.url
             enketo_url = survey.get_enketo_preview_url()
+        except Exception as exc:
+            issue = ValidationIssue(
+                code="ARTIFACT_STORAGE_FAILURE",
+                layer="storage",
+                severity="error",
+                message=f"Unable to store the validated preview artifact: {exc}",
+            )
+            return _validation_response(
+                failed_validation_result(issue, artifact_hash=validation.artifact_hash),
+                status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
 
-        response = {
-            "url": url,
-            "enketo_url": enketo_url,
-            "warnings": xml_conversion.warnings,
-            "errors": xml_conversion.errors,
-        }
+        response = _validation_payload(validation)
+        response.update(
+            {
+                "url": url,
+                "enketo_url": enketo_url,
+            }
+        )
         return Response(response)
 
 
@@ -600,13 +826,15 @@ class ModuleViewSet(ModelViewSet):
     serializer_class = ModuleSerializer
     permission_classes = [IsAuthenticated]
 
-    @method_decorator(vary_on_cookie)
     @method_decorator(cache_page(60 * 60, key_prefix="modules_"))  # Cache for 1 hour
+    @method_decorator(vary_on_cookie)
+    @method_decorator(vary_on_headers("Survey-Designer-Organizations", "Authorization"))
     def dispatch(self, *args, **kwargs):
         return super(ModelViewSet, self).dispatch(*args, **kwargs)
 
     def get_queryset(self):
-        qs = super().get_queryset()
+        organizations = get_selected_organization_ids(self.request)
+        qs = filter_for_selected_organizations(super().get_queryset(), organizations)
 
         # Extract query parameters
         type_ = self.request.query_params.get("type")
@@ -778,21 +1006,27 @@ class SubmoduleViewSet(ModelViewSet):
     serializer_class = SubmoduleWithQuestionsSerializer
     permission_classes = [IsAuthenticated]
 
-    @method_decorator(vary_on_cookie)
     @method_decorator(cache_page(60 * 60))  # Cache for 1 hour
+    @method_decorator(vary_on_cookie)
+    @method_decorator(vary_on_headers("Survey-Designer-Organizations", "Authorization"))
     def dispatch(self, *args, **kwargs):
         return super().dispatch(*args, **kwargs)
 
     def filter_queryset(self, queryset):
         qs = super().filter_queryset(queryset)
-        submodule_ids = self.request.query_params.get("submodule_ids")
-        indicator_ids = self.request.query_params.get("indicator_ids")
+        submodule_ids = parse_int_list_param(
+            self.request.query_params.get("submodule_ids", ""),
+            "submodule_ids",
+        )
+        indicator_ids = parse_int_list_param(
+            self.request.query_params.get("indicator_ids", ""),
+            "indicator_ids",
+        )
         submodule_ids_set = set()
         if submodule_ids:
-            submodule_ids_set.update(set(submodule_ids.split(",")))
+            submodule_ids_set.update(submodule_ids)
         # get submodules related to indicators through BaseQuestion
         if indicator_ids:
-            indicator_ids = indicator_ids.split(",")
             indicator_submodule_ids = (
                 BaseQuestion.objects.filter(indicators__in=indicator_ids)
                 .exclude(root_question__submodule=None)
@@ -805,40 +1039,53 @@ class SubmoduleViewSet(ModelViewSet):
         return qs
 
     def get_queryset(self):
-        qs = (
-            super()
-            .get_queryset()
-            .annotate(
-                sub_question_count=Count(
-                    "root_questions__sub_questions",
-                    distinct=True,
-                ),
-            )
+        organizations = get_selected_organization_ids(self.request)
+        qs = filter_for_selected_organizations(
+            super().get_queryset(), organizations, relations="module__organizations"
         )
 
         sub_questions_prefetch = Prefetch(
             "sub_questions",
             queryset=SubQuestion.objects.all()
             .order_by()
-            .select_related("suffix", "suffix_2", "recall_period")
-            .prefetch_related("translations"),
+            .select_related(
+                "root_question",
+                "root_question__choices",
+                "root_question__choices_file",
+                "suffix",
+                "suffix__choices",
+                "suffix__choices_file",
+                "suffix_2",
+                "suffix_2__choices",
+                "suffix_2__choices_file",
+                "recall_period",
+            )
+            .prefetch_related(
+                "translations",
+                Prefetch(
+                    "root_question__choices__choices",
+                    queryset=Choice.objects.order_by().prefetch_related("translations"),
+                ),
+                Prefetch(
+                    "suffix__choices__choices",
+                    queryset=Choice.objects.order_by().prefetch_related("translations"),
+                ),
+                Prefetch(
+                    "suffix_2__choices__choices",
+                    queryset=Choice.objects.order_by().prefetch_related("translations"),
+                ),
+            ),
         )
-
-        # Filter root_questions by indicator for use in SubmoduleWithQuestionsSerializer
-        query = Q(submodule__in=qs)
-        indicator_ids = self.request.query_params.get("indicator_ids")
-        if indicator_ids:
-            indicator_ids = indicator_ids.split(",")
-            base_questions = BaseQuestion.objects.filter(
-                indicators__in=indicator_ids
-            ).values_list("id", flat=True)
-            query |= Q(base_question__in=base_questions)
 
         root_questions_prefetch = Prefetch(
             "root_questions",
-            queryset=RootQuestion.objects.filter(query)
+            queryset=RootQuestion.objects.select_related("choices", "choices_file")
             .prefetch_related(
                 "translations",
+                Prefetch(
+                    "choices__choices",
+                    queryset=Choice.objects.order_by().prefetch_related("translations"),
+                ),
                 sub_questions_prefetch,
             )
             .order_by(),
@@ -850,63 +1097,119 @@ class SubmoduleViewSet(ModelViewSet):
             queryset=RepeatSection.objects.prefetch_related("translations"),
         )
 
+        required_groups_prefetch = Prefetch(
+            "required_groups",
+            queryset=SubmoduleRequiredGroup.objects.select_related(
+                "required_suffix",
+                "required_nested_suffix",
+                "required_recall_period",
+            ),
+        )
+
         return qs.prefetch_related(
-            root_questions_prefetch, repeat_section_prefetch
+            root_questions_prefetch,
+            repeat_section_prefetch,
+            required_groups_prefetch,
         ).distinct()
 
 
 examples = [
     OpenApiExample(
         "Example: submodule_ids=470,508",
-        value=[
-            "Combined (FCS/FCSN) contains questions from: Household Dietary Diversity Score (Combined FCS/FCSN/HDDS). Select only one of these submodules."
-        ],
+        value={
+            "valid": False,
+            "artifact_hash": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "errors": [
+                {
+                    "code": "SELECTED_SCOPE_DEPENDENCY_NOT_EMITTED",
+                    "layer": "composition",
+                    "severity": "error",
+                    "message": "Question 'food_consumption' requires 'household_size', but that question is not emitted by the selected survey.",
+                    "owner": {
+                        "model": "RootQuestion",
+                        "id": 42,
+                        "name": "food_consumption",
+                    },
+                    "field": "relevant",
+                }
+            ],
+            "warnings": [],
+            "validator": {"pyxform": "4.5.0", "compatibility": "1.1"},
+        },
         response_only=True,
-        description="An example response showing error messages for incompatible module combinations.",
+        description="A normalized Step 2 selected-scope validation response.",
     )
 ]
+
+
+def parse_int_list_param(raw_value, param_name):
+    values = raw_value.replace(",", " ").split()
+    try:
+        return [int(value) for value in values]
+    except ValueError as exc:
+        raise ValidationError(
+            {param_name: "This parameter must contain only integers."}
+        ) from exc
 
 
 @extend_schema(
     parameters=[submodule_ids_param, indicator_ids_param, all_submodule_ids_param],
     responses={
         200: inline_serializer(
-            name="SubmodulesOrderValidationResponse",
+            name="SubmoduleCompositionValidationResponse",
             fields={
-                "messages": serializers.ListField(child=serializers.CharField()),
+                "valid": serializers.BooleanField(),
+                "artifact_hash": serializers.CharField(),
+                "errors": serializers.ListField(child=serializers.DictField()),
+                "warnings": serializers.ListField(child=serializers.DictField()),
+                "validator": serializers.DictField(),
             },
         ),
     },
     examples=examples,
 )
-class SubmodulesOrderValidationView(APIView):
+class SubmoduleCompositionValidationView(APIView):
     permission_classes = [IsAuthenticated]
 
-    @method_decorator(vary_on_cookie)
-    @method_decorator(cache_page(60 * 60))
     def get(self, request, *args, **kwargs):
-        submodule_ids = (
-            self.request.query_params.get("submodule_ids", "").replace(",", " ").split()
+        organization_ids = get_selected_organization_ids(request)
+        submodule_ids = parse_int_list_param(
+            self.request.query_params.get("submodule_ids", ""),
+            "submodule_ids",
         )
-        indicator_ids = (
-            self.request.query_params.get("indicator_ids", "").replace(",", " ").split()
+        indicator_ids = parse_int_list_param(
+            self.request.query_params.get("indicator_ids", ""),
+            "indicator_ids",
         )
-        all_submodule_ids = (
-            self.request.query_params.get("all_submodule_ids", "")
-            .replace(",", " ")
-            .split()
+        all_submodule_ids = parse_int_list_param(
+            self.request.query_params.get("all_submodule_ids", ""),
+            "all_submodule_ids",
         )
-        result = []
+        validate_scoped_ids(
+            Submodule.objects.all(),
+            set(submodule_ids) | set(all_submodule_ids),
+            organization_ids,
+            relations="module__organizations",
+            field_name="submodule_ids",
+        )
+        validate_scoped_ids(
+            Indicator.objects.all(),
+            indicator_ids,
+            organization_ids,
+            relations=INDICATOR_ORGANIZATION_RELATIONS,
+            field_name="indicator_ids",
+        )
+        issues = []
 
         if submodule_ids:
-            submodule_ids = [int(id_) for id_ in submodule_ids]
-            validator = SubmodulesOrderValidator(
+            validator = SubmoduleCompositionValidator(
                 submodule_ids, indicator_ids, all_submodule_ids
             )
-            validator.process()
-            result = validator.get_messages()
+            issues = validator.validate()
 
-        return Response(result)
+        return Response(
+            ValidationResult(valid=not issues, errors=tuple(issues)).as_dict()
+        )
 
 
 @method_decorator(
@@ -925,16 +1228,21 @@ class IndicatorViewSet(ModelViewSet):
     serializer_class = IndicatorSerializer
     permission_classes = [IsAuthenticated]
 
-    @method_decorator(vary_on_cookie)
     @method_decorator(cache_page(60 * 60))  # Cache for 1 hour
+    @method_decorator(vary_on_cookie)
+    @method_decorator(vary_on_headers("Survey-Designer-Organizations", "Authorization"))
     def dispatch(self, *args, **kwargs):
         return super().dispatch(*args, **kwargs)
 
     def get_queryset(self):
         # 1) Build a “base” QuerySet with common annotations/prefetch
+        organizations = get_selected_organization_ids(self.request)
         qs = (
-            super()
-            .get_queryset()
+            filter_for_selected_organizations(
+                super().get_queryset(),
+                organizations,
+                relations=INDICATOR_ORGANIZATION_RELATIONS,
+            )
             .annotate(
                 question_count=Count("questions", distinct=True),
                 root_question_ids=ArrayAgg(

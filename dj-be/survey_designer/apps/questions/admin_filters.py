@@ -10,10 +10,12 @@ from questions.const import QuestionType
 from questions.models import (
     BaseQuestion,
     ChoiceGroup,
+    ChoiceGroupFile,
     RecallPeriod,
     SubQuestion,
     Suffix,
 )
+from questions.recall_period_ordering import order_recall_period_queryset
 
 
 class SubmoduleFilter(AutocompleteFilter):
@@ -60,6 +62,10 @@ class RecallPeriodListFilter(AutocompleteFilter):
     field_name = "recall_period"
     parameter_name = "recall_period__pk"
     rel_model = SubQuestion
+
+    @staticmethod
+    def get_queryset_for_field(model, name):
+        return order_recall_period_queryset(RecallPeriod.objects.all())
 
 
 class RootQuestionListFilter(AutocompleteFilter):
@@ -216,7 +222,7 @@ class BaseQuestionRecallPeriodListFilter(AutocompleteFilter):
 
     @staticmethod
     def get_queryset_for_field(model, name):
-        return RecallPeriod.objects.all()
+        return order_recall_period_queryset(RecallPeriod.objects.all())
 
     def queryset(self, request, queryset):
         if self.value():
@@ -330,6 +336,24 @@ class QuestionChoiceFilter(SimpleListFilter):
         return queryset
 
 
+class QuestionChoiceFileFilter(SimpleListFilter):
+    title = "Choice List with External File"
+    parameter_name = "choice_file_filter"
+    template = "admin/dropdown_filter.html"
+
+    def lookups(self, request, model_admin):
+        return ((q.id, q.name) for q in ChoiceGroupFile.objects.order_by("name"))
+
+    def queryset(self, request, queryset):
+        if self.value():
+            return queryset.filter(
+                Q(root_question__choices_file=self.value())
+                | Q(sub_question__suffix__choices_file=self.value())
+                | Q(sub_question__suffix_2__choices_file=self.value())
+            ).distinct()
+        return queryset
+
+
 class QuestionSuffixFilter(SimpleListFilter):
     title = "Suffix"
     parameter_name = "sub_questions__suffix__pk"
@@ -364,7 +388,8 @@ class QuestionRecallPeriodFilter(SimpleListFilter):
     template = "admin/dropdown_filter.html"
 
     def lookups(self, request, model_admin):
-        return ((q.id, q.name) for q in RecallPeriod.objects.all())
+        recall_periods = order_recall_period_queryset(RecallPeriod.objects.all())
+        return ((q.id, q.name) for q in recall_periods)
 
     def queryset(self, request, queryset):
         if self.value():

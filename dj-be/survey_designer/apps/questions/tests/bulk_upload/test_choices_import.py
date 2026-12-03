@@ -4,10 +4,12 @@ from io import BytesIO
 
 import pytest
 from django.conf import settings
+from django.contrib.auth import get_user_model
+from django.test import TestCase
 from openpyxl import Workbook, load_workbook
-from openpyxl.writer.excel import save_virtual_workbook
 from questions.models import Choice, ChoiceGroup
 from questions.services.questions_import.choices import ChoicesImport
+from questions.services.workbook import save_virtual_workbook
 
 
 def build_choices_wb(choices_rows, languages=("en", "English"), with_other_sheets=True):
@@ -162,6 +164,46 @@ def test_reimport_does_not_change_existing_nonzero_orders(admin):
     assert names_orders == [("1", 1), ("0", 2), ("777", 3), ("888", 4)]
 
 
+class TestChoicesImportPreview(TestCase):
+    def setUp(self):
+        self.admin = get_user_model().objects.create_user(
+            email="choices-preview@example.com",
+            password="test_user",
+            is_superuser=True,
+            is_staff=True,
+        )
+
+    def test_preview_of_unchanged_existing_choice_group_has_no_updates(self):
+        rows = [
+            {"choice_list": "Yesnodkref", "name": "1", "labels": {"en": "Yes"}},
+            {"choice_list": "Yesnodkref", "name": "0", "labels": {"en": "No"}},
+            {
+                "choice_list": "Yesnodkref",
+                "name": "777",
+                "labels": {"en": "Prefer not to answer"},
+            },
+        ]
+
+        wb_initial = load_workbook(build_choices_wb(rows, with_other_sheets=False))
+        initial_import = ChoicesImport(
+            wb_initial["choices"], dict(settings.LANGUAGES), self.admin
+        )
+        initial_import.process()
+        self.assertTrue(initial_import.is_valid())
+        initial_import.create()
+
+        wb_preview = load_workbook(build_choices_wb(rows, with_other_sheets=False))
+        preview_import = ChoicesImport(
+            wb_preview["choices"], dict(settings.LANGUAGES), self.admin
+        )
+        preview_import.process()
+        self.assertTrue(preview_import.is_valid())
+        preview_import.create(skip_saving=True)
+
+        self.assertEqual(dict(preview_import.to_be_created), {})
+        self.assertEqual(dict(preview_import.to_be_updated), {})
+
+
 @pytest.mark.django_db
 def test_reimport_repairs_zero_or_null_order(admin):
     rows = [
@@ -220,3 +262,32 @@ def test_multiple_choice_lists_have_independent_row_order(admin):
         .order_by("order")
         .values_list("name", flat=True)
     ) == ["0", "1"]
+
+
+class TestCaseInsensitiveChoicesImport(TestCase):
+    def setUp(self):
+        self.admin = get_user_model().objects.create_user(
+            email="choices-import@example.com",
+            password="test_user",
+            is_superuser=True,
+            is_staff=True,
+        )
+        self.choice_group = ChoiceGroup.objects.create(name="YesNoDkRef")
+
+    def test_reuses_existing_choice_group_for_case_variant_name(self):
+        rows = [
+            {"choice_list": "yesnodkref", "name": "1", "labels": {"en": "Yes"}},
+            {"choice_list": "yesnodkref", "name": "0", "labels": {"en": "No"}},
+        ]
+        wb = load_workbook(build_choices_wb(rows, with_other_sheets=False))
+        ci = ChoicesImport(wb["choices"], dict(settings.LANGUAGES), self.admin)
+        ci.process()
+
+        self.assertTrue(ci.is_valid())
+
+        created = ci.create()
+
+        self.assertEqual(
+            ChoiceGroup.objects.filter(name__iexact="yesnodkref").count(), 1
+        )
+        self.assertEqual(created["yesnodkref"].id, self.choice_group.id)

@@ -729,16 +729,9 @@ export interface SubmoduleWithQuestions {
 /**
  *
  * @export
- * @interface SubmodulesOrderValidationResponse
+ * @interface SubmoduleCompositionValidationResponse
  */
-export interface SubmodulesOrderValidationResponse {
-  /**
-   *
-   * @type {Array<string>}
-   * @memberof SubmodulesOrderValidationResponse
-   */
-  messages: Array<string>;
-}
+export type SubmoduleCompositionValidationResponse = ValidationResult;
 /**
  *
  * @export
@@ -814,6 +807,12 @@ export interface SurveyCategory {
    * @memberof SurveyCategory
    */
   survey_types: Array<SurveyTypes>;
+  /**
+   *
+   * @type {Array<Organization>}
+   * @memberof SurveyCategory
+   */
+  organizations: Array<Organization>;
   /**
    *
    * @type {string}
@@ -1183,6 +1182,36 @@ export interface UserProjectListAPIResponse {
 
 export interface UploadResponse {
   preview_url?: string;
+  artifact_hash?: string;
+  warnings?: ValidationIssue[];
+  validator?: ValidationValidator;
+}
+
+export interface ValidationIssue {
+  code: string;
+  layer: string;
+  severity: "error" | "warning" | string;
+  message: string;
+  owner?: Record<string, unknown>;
+  submodule?: Record<string, unknown>;
+  dependency?: Record<string, unknown>;
+  field?: string;
+  sheet?: string;
+  column?: string;
+  row?: number;
+}
+
+export interface ValidationValidator {
+  pyxform: string;
+  compatibility: string;
+}
+
+export interface ValidationResult {
+  valid: boolean;
+  artifact_hash: string;
+  errors: ValidationIssue[];
+  warnings: ValidationIssue[];
+  validator: ValidationValidator;
 }
 
 export interface SuffixDict {
@@ -1260,6 +1289,12 @@ export interface SavedSurvey {
    * @type {Array<number>}
    * @memberof SavedSurvey
    */
+  modules_order: Array<number>;
+  /**
+   *
+   * @type {Array<number>}
+   * @memberof SavedSurvey
+   */
   submodules: Array<number>;
   /**
    *
@@ -1273,6 +1308,18 @@ export interface SavedSurvey {
    * @memberof SurveyTypes
    */
   attributes: Array<SurveyAttribute>;
+  /**
+   *
+   * @type {Array<number>}
+   * @memberof SavedSurvey
+   */
+  indicator_areas_order: Array<number>;
+  /**
+   *
+   * @type {{ [key: string]: Array<number>; }}
+   * @memberof SavedSurvey
+   */
+  indicators_order: { [key: string]: Array<number> };
   /**
    *
    * @type {Array<number>}
