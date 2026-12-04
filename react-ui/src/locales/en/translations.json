@@ -17,7 +17,8 @@
         "share": "Share",
         "previous": "Previous",
         "next": "Next",
-        "save": "Save"
+        "save": "Save",
+        "selectLanguage": "Select language"
     },
     "filters": {
         "show": "Show Filters",
@@ -33,7 +34,19 @@
         "link": "Wfp.org",
         "version": "ver.",
         "wfp": "World Food Programme",
-        "description": "The United Nations World Food Programme - saving lives in emergencies\nand changing lives for millions through sustainable development. WFP\nworks in more than 80 countries around the world, feeding people\ncaught in conflict and disasters, and laying the foundations for a\nbetter future."
+        "description": "The United Nations World Food Programme - saving lives in emergencies and changing lives for millions through sustainable development. WFP works in more than 80 countries around the world, feeding people caught in conflict and disasters, and laying the foundations for a better future.",
+        "productHeading": "Product",
+        "overview": "Overview",
+        "documentation": "Documentation",
+        "releaseNotes": "Release notes",
+        "supportHeading": "Support",
+        "contactTeam": "Contact team",
+        "faq": "Frequently asked questions",
+        "serviceStatus": "Service status",
+        "wfpHeading": "World Food Programme",
+        "wfpOrg": "wfp.org",
+        "emergencies": "Emergencies",
+        "aboutWfp": "About WFP"
     },
     "generate": {
         "title": "GENERATE A SURVEY",
@@ -57,9 +70,35 @@
     "landingPage": {
         "title": "Survey Designer",
         "wfp": "WFP",
-        "description": "Welcome to Survey Designer! This tool allows you to build \n high-quality, multi-lingual, standardized surveys in a few \n simple steps. It follows the WFP standard naming conventions \n (Codebook) while giving you flexibility on what to include in \n your survey. It allows you to either generate the survey as an \n XLSForm or to push directly into ODK-based tools such as: MoDa \n and Kobo.",
-        "learnMore": "to learn more!",
-        "welcome": "Welcome"
+        "welcome": "Welcome",
+        "navOverview": "Overview",
+        "navHowItWorks": "How it works",
+        "heroHeadlineBefore": "Accelerate your work with ",
+        "heroHeadlineHighlight": "survey design",
+        "heroHeadlineAfter": " for WFP operations.",
+        "heroSubtitle": "Survey Designer is the go-to collaboration tool for teams who want to build standardized, multi-lingual questionnaires that align with WFP codebooks and deploy to ODK-based tools.",
+        "heroPrimaryCta": "Build your survey",
+        "stat1Value": "10+",
+        "stat1Label": "Years of proven experience in survey design and data collection.",
+        "stat2Value": "50+",
+        "stat2Label": "Countries using WFP survey tools and standards.",
+        "stat3Value": "1M+",
+        "stat3Label": "Surveys designed and deployed with WFP methodologies.",
+        "featuresTitle": "Built for robust, field-ready surveys",
+        "featuresIntro": "Survey Designer streamlines how WFP teams design, review, and deploy surveys across contexts and countries.",
+        "feature1Title": "Standardized yet flexible",
+        "feature1Text": "Use WFP naming conventions and codebooks while tailoring surveys to the needs of each operation.",
+        "feature2Title": "Multi-channel deployment",
+        "feature2Text": "Export XLSForm files or push directly to ODK-based platforms such as MoDa and Kobo.",
+        "feature3Title": "Collaboration-ready",
+        "feature3Text": "Work with colleagues on shared projects, keeping survey versions aligned and auditable.",
+        "feature4Title": "Quality and consistency",
+        "feature4Text": "Apply structured modules and indicators to reduce errors and improve data comparability.",
+        "feature5Title": "Integrated review flows",
+        "feature5Text": "Support technical review and sign-off processes so questionnaires are ready before field deployment.",
+        "feature6Title": "Documentation and traceability",
+        "feature6Text": "Capture context, assumptions, and versions so future teams understand how and why surveys were designed.",
+        "featureScreenshot": "{{feature}} — Survey Designer screenshot"
     },
     "modules": {
         "errors": {
