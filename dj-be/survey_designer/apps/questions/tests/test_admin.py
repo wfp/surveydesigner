@@ -34,6 +34,7 @@ from questions.models import (
     Calculation,
     ChoiceGroup,
     ChoiceGroupFile,
+    PulldataFile,
     RecallPeriod,
     RepeatSection,
     RootQuestion,
@@ -276,6 +277,54 @@ def test_base_questions_list_view(logged_admin_client, xls_form_data):
     url = get_model_admin_base_url(BaseQuestion, "_changelist")
     response = logged_admin_client.get(url)
     assert response.status_code == 200
+
+
+def test_pulldata_file_counts_open_exactly_the_linked_questions(
+    logged_admin_client, root_question_1, sub_question_1
+):
+    """Follow each count, including separate uploads with the same filename."""
+    shared = PulldataFile.objects.create(file="pulldata/first/lookup.csv")
+    root_only = PulldataFile.objects.create(file="pulldata/second/lookup.csv")
+    unused = PulldataFile.objects.create(file="pulldata/third/unused.csv")
+    root_question_1.pulldata_files.add(shared, root_only)
+    sub_question_1.pulldata_files.add(shared)
+    root_id = root_question_1.base_question.pk
+    sub_id = sub_question_1.base_question.pk
+
+    url = get_model_admin_base_url(PulldataFile, "_changelist")
+    response = logged_admin_client.get(url)
+    assert response.status_code == 200
+    tree = html.fromstring(response.content)
+    sort_link = tree.xpath("//th//a[normalize-space()='Number of Questions']/@href")
+    assert sort_link
+    sorted_response = logged_admin_client.get(url + sort_link[0])
+    assert sorted_response.status_code == 200
+    assert [asset.pk for asset in sorted_response.context["cl"].result_list] == [
+        unused.pk,
+        root_only.pk,
+        shared.pk,
+    ]
+
+    question_url = get_model_admin_base_url(BaseQuestion, "_changelist")
+    unfiltered = logged_admin_client.get(question_url)
+    assert unfiltered.context["cl"].result_count == BaseQuestion.objects.count()
+    for asset, expected_ids in (
+        (shared, [root_id, sub_id]),
+        (root_only, [root_id]),
+        (unused, []),
+    ):
+        row = tree.xpath(
+            "//tr[td[@class='field-id' and text()=$pk]]", pk=str(asset.pk)
+        )[0]
+        button = row.xpath(".//td[@class='field-question_list_button']/button")[0]
+        assert button.text_content().strip() == str(len(expected_ids))
+        target_url = f"{question_url}?pulldata_file_filter={asset.pk}"
+        assert target_url in button.get("onclick")
+        questions = logged_admin_client.get(target_url)
+        assert questions.status_code == 200
+        assert sorted(q.pk for q in questions.context["cl"].result_list) == sorted(
+            expected_ids
+        )
 
 
 def test_base_questions_list_view_filters_by_choice_group_file(
