@@ -11,6 +11,7 @@ from questions.models import (
     BaseQuestion,
     ChoiceGroup,
     ChoiceGroupFile,
+    PulldataFile,
     RecallPeriod,
     SubQuestion,
     Suffix,
@@ -336,22 +337,46 @@ class QuestionChoiceFilter(SimpleListFilter):
         return queryset
 
 
-class QuestionChoiceFileFilter(SimpleListFilter):
+class QuestionFileFilter(SimpleListFilter):
+    template = "admin/dropdown_filter.html"
+
+    def queryset(self, request, queryset):
+        if self.value():
+            return queryset.filter(self.question_condition(self.value())).distinct()
+        return queryset
+
+
+class QuestionChoiceFileFilter(QuestionFileFilter):
     title = "Choice List with External File"
     parameter_name = "choice_file_filter"
-    template = "admin/dropdown_filter.html"
 
     def lookups(self, request, model_admin):
         return ((q.id, q.name) for q in ChoiceGroupFile.objects.order_by("name"))
 
-    def queryset(self, request, queryset):
-        if self.value():
-            return queryset.filter(
-                Q(root_question__choices_file=self.value())
-                | Q(sub_question__suffix__choices_file=self.value())
-                | Q(sub_question__suffix_2__choices_file=self.value())
-            ).distinct()
-        return queryset
+    @staticmethod
+    def question_condition(file_id):
+        return (
+            Q(root_question__choices_file=file_id)
+            | Q(sub_question__suffix__choices_file=file_id)
+            | Q(sub_question__suffix_2__choices_file=file_id)
+        )
+
+
+class QuestionPulldataFileFilter(QuestionFileFilter):
+    title = "Pull data file"
+    parameter_name = "pulldata_file_filter"
+
+    def lookups(self, request, model_admin):
+        files = PulldataFile.objects.only("filename", "description").order_by(
+            "filename", "pk"
+        )
+        return ((asset.pk, str(asset)) for asset in files)
+
+    @staticmethod
+    def question_condition(file_id):
+        return Q(root_question__pulldata_files=file_id) | Q(
+            sub_question__pulldata_files=file_id
+        )
 
 
 class QuestionSuffixFilter(SimpleListFilter):
