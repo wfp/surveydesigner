@@ -43,6 +43,50 @@
         "next": "Next",
         "save": "Save"
     },
+    "feedback": {
+        "entry": {
+            "thumbsQuestion": "Is Survey Designer working well for you?",
+            "yes": "Yes",
+            "no": "No",
+            "thanks": "Thanks for your feedback."
+        },
+        "form": {
+            "categories": {
+                "title": "Help us improve Survey Designer",
+                "subtitle": "Tell us what went wrong or what’s missing. Pick a topic if one fits."
+            },
+            "simple": {
+                "title": "Glad it’s working - anything to add?",
+                "subtitle": "Tell us what works well, or what would make it even better."
+            },
+            "topic": "Topic",
+            "optional": "(optional)",
+            "message": "Your feedback",
+            "messagePlaceholder": "What happened, or what would help? Include question or module names if relevant.",
+            "count": "{{count}} / {{max}}",
+            "contextIncluded": "Included with your feedback",
+            "topicsUnavailable": "Topics couldn’t load. You can still send your message.",
+            "topicsChanged": "The available topics changed. Check your selection and send again.",
+            "contextBrowser": "browser and page link",
+            "contact": "The team can contact me about this at my WFP email",
+            "send": "Send feedback",
+            "sending": "Sending…",
+            "error": "We couldn’t send your feedback. Please try again."
+        },
+        "sent": {
+            "title": "Thanks for your feedback",
+            "body": "It’s on its way to the Survey Designer team. If you said we can contact you, we’ll reply to your WFP email.",
+            "back": "Back to my survey"
+        },
+        "stepLabel": "Step {{current}} of {{count}} · {{title}}",
+        "pages": {
+            "savedSurveys": "Saved surveys",
+            "apiKeys": "API keys",
+            "help": "Help",
+            "sharedSurvey": "Shared survey",
+            "notFound": "Page not found"
+        }
+    },
     "filters": {
         "show": "Show Filters",
         "hide": "Hide Filters",

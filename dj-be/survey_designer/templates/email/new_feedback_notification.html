@@ -1,0 +1,28 @@
+{% extends 'email/base.html' %}
+
+{% block content %}
+  <p>
+    New feedback from {{ feedback.created_by.email|default:"an unknown user" }}
+    {% if feedback.sentiment %}({{ feedback.get_sentiment_display }}){% endif %}.
+  </p>
+  {% if feedback.topic_labels %}
+    <p><strong>Topics:</strong> {{ feedback.topic_labels|join:", " }}</p>
+  {% endif %}
+  <p style="white-space: pre-wrap">{{ feedback.message }}</p>
+  {% if feedback.context %}
+    <p>
+      {% if feedback.context.page %}<strong>Page:</strong> {{ feedback.context.page }}<br>{% endif %}
+      {% if feedback.context.survey_name %}<strong>Survey:</strong> {{ feedback.context.survey_name }}<br>{% endif %}
+      {% if feedback.context.page_url %}<strong>Link:</strong> {{ feedback.context.page_url }}<br>{% endif %}
+      {% if feedback.context.user_agent %}<strong>Browser:</strong> {{ feedback.context.user_agent }}{% endif %}
+    </p>
+  {% endif %}
+  <p>
+    {% if feedback.can_contact %}
+      They are happy to be contacted. Reply to this email to reach them.
+    {% else %}
+      They did not ask to be contacted.
+    {% endif %}
+  </p>
+  <p><a href='{{ host_name }}{% url 'admin:feedback_feedback_change' feedback.id %}'>Open in Survey Designer admin</a></p>
+{% endblock content %}
