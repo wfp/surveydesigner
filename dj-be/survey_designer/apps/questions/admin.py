@@ -239,6 +239,12 @@ class PulldataFilesFieldMixin:
                     "data-pulldata-status-url": reverse_lazy("pulldata-status"),
                 },
             )
+            # pulldata_status.js hides the field until an expression calls pulldata().
+            kwargs["help_text"] = (
+                "Shown when an expression calls pulldata(). Attach the CSV file "
+                "each call reads: pulldata('wfl_0_2_girls', ...) needs "
+                "wfl_0_2_girls.csv."
+            )
             # Skips the admin's "Hold down Control" hint, which select2 doesn't need.
             return db_field.formfield(**kwargs)
         return super().formfield_for_manytomany(db_field, request, **kwargs)

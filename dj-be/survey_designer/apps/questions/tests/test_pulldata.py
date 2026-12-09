@@ -1023,6 +1023,7 @@ def test_question_admin_shows_pull_data_files_as_a_searchable_select(
     assert "add_id_pulldata_files" in row
     assert "Hold down" not in row
     assert f"data-pulldata-status-url={reverse('pulldata-status')}" in row
+    assert "Shown when an expression calls pulldata()" in row
     assert "js/admin/pulldata_status.js" in content
 
 
