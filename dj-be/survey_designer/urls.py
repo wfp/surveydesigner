@@ -1,5 +1,6 @@
 from change_requests import views as requests_views
 from core.auth.views import LogoutView, OIDCAuthenticationRequestView
+from core.permissions import IsActiveSuperuser
 from django.conf import settings
 from django.contrib import admin
 from django.http import HttpResponse
@@ -90,7 +91,7 @@ admin_urlpatterns = [
         name="approve_change_request",
     ),
     path("dynamic_raw_id/", include("dynamic_raw_id.urls")),
-    path("rq/", include("django_rq.urls")),
+    path("rq/", include("core.rq_urls")),
     path("", admin.site.urls),
 ]
 
@@ -126,16 +127,24 @@ urlpatterns = [
         serve,
         {"document_root": settings.STATIC_ROOT, "path": "sw.js"},
     ),
-    path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
+    path(
+        "api/schema/",
+        SpectacularAPIView.as_view(permission_classes=[IsActiveSuperuser]),
+        name="schema",
+    ),
     # Optional UI:
     path(
         "api/docs/",
-        SpectacularSwaggerView.as_view(url_name="schema"),
+        SpectacularSwaggerView.as_view(
+            url_name="schema", permission_classes=[IsActiveSuperuser]
+        ),
         name="swagger-ui",
     ),
     path(
         "api/redoc/",
-        SpectacularRedocView.as_view(url_name="schema"),
+        SpectacularRedocView.as_view(
+            url_name="schema", permission_classes=[IsActiveSuperuser]
+        ),
         name="redoc",
     ),
     path("martor/", include("martor.urls")),

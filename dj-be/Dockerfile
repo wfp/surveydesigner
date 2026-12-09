@@ -4,11 +4,14 @@ ENV PYTHONUNBUFFERED=true \
 ENV PATH="$VENV_PATH/bin:$PATH"
 
 ARG BUILD_ID
+ARG PIP_VERSION=26.3
 
 WORKDIR /app
 
 # Update all packages (security)
 RUN apt-get update && apt-get dist-upgrade -y && apt-get autoremove -y && apt-get autoclean -y
+# pip carries its own CA bundle, independent of the application's certifi pin.
+RUN python3 -m pip install --no-cache-dir --upgrade "pip==${PIP_VERSION}"
 
 FROM python-base as builder
 ENV POETRY_HOME=/opt/poetry
@@ -29,8 +32,9 @@ RUN poetry export -f requirements.txt --without dev -o /tmp/requirements.txt
 RUN poetry export -f requirements.txt --only dev -o /tmp/dev-requirements.txt
 
 
-RUN python3 -m venv $VENV_PATH
-RUN pip3 install -r /tmp/requirements.txt
+RUN python3 -m venv --without-pip "$VENV_PATH"
+RUN /usr/local/bin/python3 -m pip --python "$VENV_PATH" install --no-cache-dir "pip==${PIP_VERSION}"
+RUN python3 -m pip install --no-cache-dir -r /tmp/requirements.txt
 
 FROM python-base as runtime
 COPY --from=builder /usr/bin/make /usr/bin/make
