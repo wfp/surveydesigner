@@ -18,6 +18,8 @@
         "dismissNamed": "Скрыть {{title}}",
         "close": "Закрыть",
         "viewAll": "Все уведомления",
+        "pagination": "Страницы уведомлений",
+        "historyPage": "Страница {{page}} (всего {{count}})",
         "latestRelease": "Последняя версия",
         "releaseNotes": "Примечания к выпуску",
         "back": "Назад к уведомлениям",

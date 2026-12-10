@@ -26,6 +26,7 @@ import NotificationsPage, {
 vi.mock("../../utils/notifications", async () => ({
   ...(await vi.importActual<object>("../../utils/notifications")),
   fetchNotifications: vi.fn(),
+  fetchNotificationHistory: vi.fn(),
   fetchNotification: vi.fn(),
   fetchRelease: vi.fn(),
   acknowledgeNotification: vi.fn(),
@@ -99,12 +100,18 @@ function setup({ loggedIn = true, path = "/", nav = false } = {}) {
 }
 const bell = () => screen.getByRole("button", { name: /Notifications/ });
 beforeEach(() => {
-  vi.clearAllMocks();
+  vi.resetAllMocks();
   Object.defineProperty(document, "visibilityState", {
     configurable: true,
     value: "visible",
   });
   vi.mocked(api.fetchNotifications).mockResolvedValue([notice]);
+  vi.mocked(api.fetchNotificationHistory).mockResolvedValue({
+    count: 1,
+    next: null,
+    previous: null,
+    results: [notice],
+  });
   vi.mocked(api.fetchNotification).mockResolvedValue(notice);
   vi.mocked(api.fetchRelease).mockResolvedValue(release);
   vi.mocked(api.acknowledgeNotification).mockResolvedValue(read);
@@ -112,6 +119,96 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("notification UI", () => {
+  it("pages through history and returns to the previous page", async () => {
+    vi.mocked(api.fetchNotificationHistory).mockImplementation(
+      async (_language, _signal, page = 1) => ({
+        count: 11,
+        next: page === 1 ? "/api/notifications/history/?page=2" : null,
+        previous: page === 2 ? "/api/notifications/history/?page=1" : null,
+        results: [
+          { ...notice, title: page === 1 ? "First page" : "Last page" },
+        ],
+      }),
+    );
+    setup({ path: "/notifications" });
+    await screen.findByRole("link", { name: "First page" });
+    expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    await screen.findByRole("link", { name: "Last page" });
+    expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+    expect(screen.getByText("Page 2 (11 total)")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Previous" }));
+    expect(
+      await screen.findByRole("link", { name: "First page" }),
+    ).toBeVisible();
+  });
+  it.each([false, true])(
+    "opens panel links in new tabs for read=%s without acknowledging",
+    async (isRead) => {
+      vi.mocked(api.fetchNotifications).mockResolvedValue([
+        { ...notice, is_read: isRead },
+      ]);
+      setup();
+      await waitFor(() => expect(api.fetchNotifications).toHaveBeenCalled());
+      fireEvent.click(bell());
+      const item = await screen.findByRole("link", { name: notice.title });
+      const all = screen.getByRole("link", { name: "View all notifications" });
+      for (const link of [item, all]) {
+        expect(link).toHaveAttribute("target", "_blank");
+        expect(link).toHaveAttribute("rel", "noopener noreferrer");
+      }
+      expect(item).toHaveAttribute("href", "/notifications/1");
+      expect(all).toHaveAttribute("href", "/notifications");
+      expect(
+        screen.queryByRole("link", { name: /releases|latest release/i }),
+      ).not.toBeInTheDocument();
+      expect(api.acknowledgeNotification).not.toHaveBeenCalled();
+    },
+  );
+
+  it("lists only notifications and links to their associated release notes", async () => {
+    setup({ path: "/notifications" });
+    const item = await screen.findByRole("link", { name: notice.title });
+    expect(item).not.toHaveAttribute("target", "_blank");
+    expect(screen.getByRole("link", { name: "Release notes" })).toHaveAttribute(
+      "href",
+      "/releases/2",
+    );
+    expect(
+      screen.queryByRole("link", { name: /all releases|latest release/i }),
+    ).not.toBeInTheDocument();
+  });
+  it("keeps dismissed items in history while the bell panel stays clear", async () => {
+    const dismissed = {
+      ...notice,
+      is_read: true,
+      is_dismissed: true,
+      tags: [{ id: 1, name: "Codebook upgrade" }],
+    };
+    vi.mocked(api.fetchNotifications).mockResolvedValue([]);
+    vi.mocked(api.fetchNotificationHistory).mockResolvedValue({
+      count: 1,
+      next: null,
+      previous: null,
+      results: [dismissed],
+    });
+    setup({ path: "/notifications" });
+    expect(
+      await screen.findByRole("link", { name: notice.title }),
+    ).toBeVisible();
+    expect(screen.getByText("Codebook upgrade")).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: `Dismiss ${notice.title}` }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(bell());
+    expect(
+      await screen.findByText(
+        "You're all caught up. No notifications to show.",
+      ),
+    ).toBeVisible();
+    expect(screen.getByRole("link", { name: notice.title })).toBeVisible();
+  });
+
   it("shows multiple release tags beside release content", async () => {
     vi.mocked(api.fetchRelease).mockResolvedValueOnce({
       ...release,
@@ -124,7 +221,6 @@ describe("notification UI", () => {
     expect(await screen.findByText("Product")).toBeVisible();
     expect(screen.getByText("Codebook upgrade")).toBeVisible();
   });
-
 
   it.each([false, true])(
     "renders Markdown in the %s release detail route",
@@ -168,7 +264,6 @@ describe("notification UI", () => {
         );
     },
   );
-
 
   it("hides the bell and makes no requests for signed-out users", async () => {
     setup({ loggedIn: false, nav: true });
@@ -214,10 +309,7 @@ describe("notification UI", () => {
       ]);
       return read;
     });
-    setup();
-    await screen.findByRole("button", { name: "Notifications: 1 unread" });
-    fireEvent.click(bell());
-    fireEvent.click(screen.getByRole("link", { name: notice.title }));
+    setup({ path: "/notifications/1" });
     expect(await screen.findByText("Safer surveys")).toBeInTheDocument();
     await waitFor(() =>
       expect(api.acknowledgeNotification).toHaveBeenCalledWith(
@@ -319,20 +411,6 @@ describe("notification UI", () => {
       "Loading notifications",
     );
     expect(api.fetchNotifications).toHaveBeenCalledTimes(1);
-  });
-
-  it("links to the full feed and release notes without marking the feed read", async () => {
-    setup();
-    await screen.findByRole("button", { name: "Notifications: 1 unread" });
-    fireEvent.click(bell());
-    fireEvent.click(
-      screen.getByRole("link", { name: "View all notifications" }),
-    );
-    expect(await screen.findByRole("main")).toBeInTheDocument();
-    expect(
-      screen.getByRole("link", { name: notice.title }),
-    ).toBeInTheDocument();
-    expect(api.acknowledgeNotification).not.toHaveBeenCalled();
   });
 
   it("renders localized release content without writing notification state", async () => {

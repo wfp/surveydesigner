@@ -16,6 +16,8 @@
         "dismissNamed": "Dispensar {{title}}",
         "close": "Fechar",
         "viewAll": "Ver todas as notificações",
+        "pagination": "Páginas de notificações",
+        "historyPage": "Página {{page}} ({{count}} no total)",
         "latestRelease": "Última versão",
         "releaseNotes": "Notas da versão",
         "back": "Voltar às notificações",

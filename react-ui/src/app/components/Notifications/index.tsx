@@ -5,7 +5,11 @@ import { faBell, faXmark } from "@fortawesome/free-solid-svg-icons";
 import { Link, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useNotifications } from "../../contexts/NotificationsContext";
-import { formatNotificationDate } from "../../utils/notifications";
+import {
+  fetchNotificationHistory,
+  formatNotificationDate,
+  SurveyNotification,
+} from "../../utils/notifications";
 import ReleaseTags from "./ReleaseTags";
 
 export function NotificationFeed({
@@ -17,15 +21,100 @@ export function NotificationFeed({
 }) {
   const { t } = useTranslation();
   const {
-    notifications,
-    loading,
-    error,
+    notifications: panelNotifications,
+    loading: panelLoading,
+    error: panelError,
     actionError,
     pendingIds,
     language,
-    refresh,
+    refresh: panelRefresh,
     acknowledge,
+    account,
   } = useNotifications();
+  const [history, setHistory] = useState<{
+    items: SurveyNotification[];
+    key: string;
+    loading: boolean;
+    error: unknown;
+    count: number;
+    next: boolean;
+    previous: boolean;
+  }>({
+    items: [],
+    key: "",
+    loading: true,
+    error: null,
+    count: 0,
+    next: false,
+    previous: false,
+  });
+  const [attempt, setAttempt] = useState(0);
+  const identity = `${account}:${language}`;
+  const [pagination, setPagination] = useState({ identity, page: 1 });
+  const page = pagination.identity === identity ? pagination.page : 1;
+  const historyKey = `${identity}:${page}`;
+  useEffect(() => {
+    if (compact || !account) return;
+    const controller = new AbortController();
+    setHistory((current) => ({
+      ...current,
+      items: current.key === historyKey ? current.items : [],
+      count: current.key.startsWith(`${identity}:`) ? current.count : 0,
+      next: current.key.startsWith(`${identity}:`) && current.next,
+      previous: current.key.startsWith(`${identity}:`) && current.previous,
+      key: historyKey,
+      loading: true,
+      error: null,
+    }));
+    fetchNotificationHistory(language, controller.signal, page)
+      .then((result) => {
+        if (!controller.signal.aborted)
+          setHistory({
+            items: result.results,
+            count: result.count,
+            next: !!result.next,
+            previous: !!result.previous,
+            key: historyKey,
+            loading: false,
+            error: null,
+          });
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted) {
+          if (page > 1 && error?.response?.status === 404) {
+            setPagination({ identity, page: 1 });
+          } else
+            setHistory((current) => ({
+              ...current,
+              key: historyKey,
+              loading: false,
+              error,
+            }));
+        }
+      });
+    return () => controller.abort();
+  }, [
+    compact,
+    account,
+    language,
+    panelNotifications,
+    attempt,
+    historyKey,
+    page,
+    identity,
+  ]);
+  const notifications = compact
+    ? panelNotifications
+    : history.key === historyKey
+      ? history.items
+      : [];
+  const loading = compact
+    ? panelLoading
+    : history.loading || history.key !== historyKey;
+  const error = compact ? panelError : history.error;
+  const refresh = compact
+    ? panelRefresh
+    : () => setAttempt((value) => value + 1);
   return (
     <div className="notification-feed-wrapper" aria-busy={loading}>
       {loading && notifications.length === 0 && (
@@ -84,34 +173,73 @@ export function NotificationFeed({
               <Link
                 className="notification-feed__title"
                 to={`/notifications/${item.id}`}
+                target={compact ? "_blank" : undefined}
+                rel={compact ? "noopener noreferrer" : undefined}
                 onClick={onNavigate}
               >
                 {item.title}
               </Link>
               <ReleaseTags tags={item.tags} />
+              {!compact && item.release_id && (
+                <Link to={`/releases/${item.release_id}`}>
+                  {t("notifications.releaseNotes")}
+                </Link>
+              )}
               {item.abstract && (
                 <p className="notification-feed__summary">{item.abstract}</p>
               )}
             </div>
-            <Button
-              small
-              kind="ghost"
-              className="notification-feed__dismiss"
-              icon={<FontAwesomeIcon icon={faXmark} aria-hidden="true" />}
-              title={t("notifications.dismiss")}
-              disabled={pendingIds.includes(item.id)}
-              aria-label={t("notifications.dismissNamed", {
-                title: item.title,
-              })}
-              onClick={() => {
-                acknowledge(item.id, "dismiss");
-              }}
-            >
-              {compact ? undefined : t("notifications.dismiss")}
-            </Button>
+            {compact && (
+              <Button
+                small
+                kind="ghost"
+                className="notification-feed__dismiss"
+                icon={<FontAwesomeIcon icon={faXmark} aria-hidden="true" />}
+                title={t("notifications.dismiss")}
+                disabled={pendingIds.includes(item.id)}
+                aria-label={t("notifications.dismissNamed", {
+                  title: item.title,
+                })}
+                onClick={() => {
+                  acknowledge(item.id, "dismiss");
+                }}
+              >
+                {compact ? undefined : t("notifications.dismiss")}
+              </Button>
+            )}
           </li>
         ))}
       </ul>
+      {!compact &&
+        history.key.startsWith(`${identity}:`) &&
+        history.count > 0 && (
+          <nav
+            className="notification-history-pagination"
+            aria-label={t("notifications.pagination")}
+          >
+            <Button
+              small
+              kind="secondary"
+              disabled={loading || !!error || !history.previous}
+              onClick={() =>
+                setPagination({ identity, page: Math.max(1, page - 1) })
+              }
+            >
+              {t("actions.previous")}
+            </Button>
+            <span aria-live="polite">
+              {t("notifications.historyPage", { page, count: history.count })}
+            </span>
+            <Button
+              small
+              kind="secondary"
+              disabled={loading || !!error || !history.next}
+              onClick={() => setPagination({ identity, page: page + 1 })}
+            >
+              {t("actions.next")}
+            </Button>
+          </nav>
+        )}
     </div>
   );
 }
@@ -216,11 +344,13 @@ export default function NotificationBell() {
             <NotificationFeed compact onNavigate={() => setOpen(false)} />
           </div>
           <div className="notification-menu__links">
-            <Link to="/notifications" onClick={() => setOpen(false)}>
+            <Link
+              to="/notifications"
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => setOpen(false)}
+            >
               {t("notifications.viewAll")}
-            </Link>
-            <Link to="/releases/latest" onClick={() => setOpen(false)}>
-              {t("notifications.latestRelease")}
             </Link>
           </div>
         </section>

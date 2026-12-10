@@ -20,6 +20,8 @@
         "dismissNamed": "إخفاء {{title}}",
         "close": "إغلاق",
         "viewAll": "عرض جميع الإشعارات",
+        "pagination": "صفحات الإشعارات",
+        "historyPage": "الصفحة {{page}} (الإجمالي {{count}})",
         "latestRelease": "أحدث إصدار",
         "releaseNotes": "ملاحظات الإصدار",
         "back": "العودة إلى الإشعارات",

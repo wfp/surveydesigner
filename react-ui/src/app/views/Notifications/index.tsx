@@ -28,12 +28,6 @@ export default function NotificationsPage() {
       <Module className="notifications-page">
         <ModuleBody className="notifications-page__body">
           <NotificationFeed />
-          <div className="notifications-page__footer">
-            <Link to="/releases/latest">
-              {t("notifications.latestRelease")}
-              <FontAwesomeIcon icon={faArrowRight} aria-hidden="true" />
-            </Link>
-          </div>
         </ModuleBody>
       </Module>
     </MainLayout>
@@ -199,18 +193,23 @@ export function NotificationContentPage({
                           {t("notifications.retryRead")}
                         </Button>
                       )}
-                      <Button
-                        kind="secondary"
-                        icon={
-                          <FontAwesomeIcon icon={faXmark} aria-hidden="true" />
-                        }
-                        disabled={pendingIds.includes(content.id)}
-                        onClick={() => {
-                          dismiss();
-                        }}
-                      >
-                        {t("notifications.dismiss")}
-                      </Button>
+                      {!("is_dismissed" in content && content.is_dismissed) && (
+                        <Button
+                          kind="secondary"
+                          icon={
+                            <FontAwesomeIcon
+                              icon={faXmark}
+                              aria-hidden="true"
+                            />
+                          }
+                          disabled={pendingIds.includes(content.id)}
+                          onClick={() => {
+                            dismiss();
+                          }}
+                        >
+                          {t("notifications.dismiss")}
+                        </Button>
+                      )}
                     </div>
                   </div>
                 </>

@@ -16,6 +16,8 @@
         "dismissNamed": "Masquer {{title}}",
         "close": "Fermer",
         "viewAll": "Voir toutes les notifications",
+        "pagination": "Pages des notifications",
+        "historyPage": "Page {{page}} ({{count}} au total)",
         "latestRelease": "Dernière version",
         "releaseNotes": "Notes de version",
         "back": "Retour aux notifications",
