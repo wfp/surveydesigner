@@ -59,8 +59,13 @@ class ReleaseTagSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+class NotificationListQuerySerializer(serializers.Serializer):
+    include_dismissed = serializers.BooleanField(default=False)
+
+
 class NotificationListSerializer(LocalizedContentMixin, serializers.ModelSerializer):
     tags = serializers.SerializerMethodField()
+    is_dismissed = serializers.BooleanField(read_only=True)
 
     @extend_schema_field(ReleaseTagSerializer(many=True))
     def get_tags(self, instance):
@@ -85,6 +90,7 @@ class NotificationListSerializer(LocalizedContentMixin, serializers.ModelSeriali
             "publish_at",
             "expires_at",
             "is_read",
+            "is_dismissed",
             "tags",
         )
         read_only_fields = fields
@@ -121,6 +127,20 @@ class ReleaseSerializer(LocalizedContentMixin, serializers.ModelSerializer):
             "title",
             "body",
             "body_markdown",
+            "released_at",
+            "published_at",
+        )
+        read_only_fields = fields
+
+
+class ReleaseListSerializer(ReleaseSerializer):
+    class Meta(ReleaseSerializer.Meta):
+        fields = (
+            "id",
+            "business_version",
+            "language",
+            "title",
+            "tags",
             "released_at",
             "published_at",
         )

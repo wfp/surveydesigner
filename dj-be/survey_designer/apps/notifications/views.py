@@ -2,6 +2,7 @@ from django.http import Http404
 from django.utils.cache import patch_cache_control, patch_vary_headers
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import generics
+from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
@@ -12,7 +13,9 @@ from .serializers import (
     AcknowledgementSerializer,
     NotificationDetailSerializer,
     NotificationListSerializer,
+    NotificationListQuerySerializer,
     ReleaseSerializer,
+    ReleaseListSerializer,
 )
 from .services import acknowledge_notification
 
@@ -41,12 +44,39 @@ class ConsumerAccessMixin:
         return response
 
 
-@extend_schema(parameters=[LANGUAGE])
+@extend_schema(
+    parameters=[
+        LANGUAGE,
+        OpenApiParameter(
+            name="include_dismissed",
+            type=bool,
+            description="Include dismissed notifications in history.",
+        ),
+    ]
+)
 class NotificationListView(ConsumerAccessMixin, generics.ListAPIView):
     serializer_class = NotificationListSerializer
 
     def get_queryset(self):
-        return notifications_for_user(self.request.user)
+        query = NotificationListQuerySerializer(data=self.request.query_params)
+        query.is_valid(raise_exception=True)
+        return notifications_for_user(
+            self.request.user,
+            include_dismissed=query.validated_data["include_dismissed"],
+        )
+
+
+class NotificationHistoryPagination(PageNumberPagination):
+    page_size = 10
+
+
+@extend_schema(parameters=[LANGUAGE])
+class NotificationHistoryView(ConsumerAccessMixin, generics.ListAPIView):
+    serializer_class = NotificationListSerializer
+    pagination_class = NotificationHistoryPagination
+
+    def get_queryset(self):
+        return notifications_for_user(self.request.user, include_dismissed=True)
 
 
 @extend_schema(parameters=[LANGUAGE])
@@ -54,7 +84,7 @@ class NotificationDetailView(ConsumerAccessMixin, generics.RetrieveAPIView):
     serializer_class = NotificationDetailSerializer
 
     def get_queryset(self):
-        return notifications_for_user(self.request.user)
+        return notifications_for_user(self.request.user, include_dismissed=True)
 
 
 class NotificationAcknowledgeView(ConsumerAccessMixin, generics.GenericAPIView):
@@ -78,6 +108,14 @@ class NotificationAcknowledgeView(ConsumerAccessMixin, generics.GenericAPIView):
 @extend_schema(parameters=[LANGUAGE])
 class ReleaseDetailView(ConsumerAccessMixin, generics.RetrieveAPIView):
     serializer_class = ReleaseSerializer
+
+    def get_queryset(self):
+        return releases_for_user(self.request.user)
+
+
+@extend_schema(parameters=[LANGUAGE])
+class ReleaseListView(ConsumerAccessMixin, generics.ListAPIView):
+    serializer_class = ReleaseListSerializer
 
     def get_queryset(self):
         return releases_for_user(self.request.user)

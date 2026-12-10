@@ -3,6 +3,7 @@ import { API } from ".";
 
 export interface SurveyNotification {
   tags?: ReleaseTag[];
+  is_dismissed?: boolean;
   id: number;
   release_id: number | null;
   language: string;
@@ -50,9 +51,13 @@ export interface ReleaseTag {
   name: string;
 }
 
-export const fetchNotifications = async (lang: string, signal: AbortSignal) => {
+export const fetchNotifications = async (
+  lang: string,
+  signal: AbortSignal,
+  includeDismissed = false,
+) => {
   const { data } = await API.get<SurveyNotification[]>("/notifications/", {
-    params: { lang },
+    params: { lang, ...(includeDismissed ? { include_dismissed: true } : {}) },
     signal,
   });
   // A proxy (e.g. CloudFront's SPA fallback) can answer an API error with
@@ -74,6 +79,34 @@ export const fetchNotification = async (
       signal,
     })
   ).data;
+
+export interface NotificationHistoryPage {
+  count: number;
+  next: string | null;
+  previous: string | null;
+  results: SurveyNotification[];
+}
+
+export async function fetchNotificationHistory(
+  lang: string,
+  signal: AbortSignal,
+  page = 1,
+): Promise<NotificationHistoryPage> {
+  const { data } = await API.get<NotificationHistoryPage>(
+    "/notifications/history/",
+    { params: { lang, page }, signal },
+  );
+  if (
+    !data ||
+    !Array.isArray(data.results) ||
+    !Number.isInteger(data.count) ||
+    data.count < 0 ||
+    !(data.next === null || typeof data.next === "string") ||
+    !(data.previous === null || typeof data.previous === "string")
+  )
+    throw new UnexpectedResponseError("/notifications/history/");
+  return data;
+}
 
 export const fetchRelease = async (
   id: number | "latest",

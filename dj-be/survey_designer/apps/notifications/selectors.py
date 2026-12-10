@@ -11,7 +11,7 @@ def _authenticated_user(user):
 
 
 def notifications_for_user(user, *, include_dismissed=False):
-    """Visible feed; include_dismissed is only for idempotent acknowledgement writes."""
+    """Authorized notifications; history can include the user's dismissed items."""
     queryset = currently_published_notifications()
     if not _authenticated_user(user):
         return queryset.none()
@@ -26,7 +26,10 @@ def notifications_for_user(user, *, include_dismissed=False):
     if not include_dismissed:
         queryset = queryset.exclude(Exists(user_state.filter(dismissed=True)))
     return (
-        queryset.annotate(is_read=Exists(user_state.filter(read_at__isnull=False)))
+        queryset.annotate(
+            is_read=Exists(user_state.filter(read_at__isnull=False)),
+            is_dismissed=Exists(user_state.filter(dismissed=True)),
+        )
         .select_related("release")
         .prefetch_related("translations", "release__tags")
     )

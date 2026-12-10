@@ -23,6 +23,94 @@ from rest_framework.test import APIClient
 pytestmark = pytest.mark.django_db
 
 
+def test_optional_multiple_release_tags_reach_release_and_notification(
+    consumer, notice, release
+):
+    tags = [
+        ReleaseTag.objects.create(name=name) for name in ("Product", "Codebook upgrade")
+    ]
+    release.tags.set(tags)
+    expected = [
+        {"id": tag.pk, "name": tag.name}
+        for tag in sorted(tags, key=lambda tag: tag.name)
+    ]
+    for url in (f"/api/releases/{release.pk}/", f"/api/notifications/{notice.pk}/"):
+        assert consumer.get(url).json()["tags"] == expected
+    assert consumer.get("/api/notifications/").json()[0]["tags"] == expected
+    release.tags.clear()
+    assert consumer.get(f"/api/releases/{release.pk}/").json()["tags"] == []
+
+
+def test_dismissal_clears_panel_but_preserves_authorized_history(
+    consumer, notice, user
+):
+    response = consumer.post(
+        f"/api/notifications/{notice.pk}/acknowledge/",
+        {"action": "dismiss"},
+        format="json",
+    )
+    assert response.status_code == 200
+    assert consumer.get("/api/notifications/").json() == []
+    history = consumer.get("/api/notifications/", {"include_dismissed": "true"}).json()
+    assert [item["id"] for item in history] == [notice.pk]
+    assert history[0]["is_dismissed"] is True
+    assert history[0]["is_read"] is True
+    assert consumer.get(f"/api/notifications/{notice.pk}/").status_code == 200
+    assert Notification.objects.filter(pk=notice.pk).exists()
+    notice.audience.set([Group.objects.create(name="Other audience")])
+    assert (
+        consumer.get("/api/notifications/", {"include_dismissed": "true"}).json() == []
+    )
+    assert consumer.get(f"/api/notifications/{notice.pk}/").status_code == 404
+
+
+def test_history_parameter_is_validated(consumer):
+    assert (
+        consumer.get(
+            "/api/notifications/", {"include_dismissed": "invalid"}
+        ).status_code
+        == 400
+    )
+
+
+def test_notification_history_pagination_keeps_dismissed_and_audience_scope(
+    consumer, user
+):
+    now = timezone.now()
+    notices = [
+        Notification.objects.create(
+            title=f"History {i}",
+            body="Notes",
+            status=NotificationStatus.PUBLISHED,
+            publish_at=now - timedelta(minutes=i),
+        )
+        for i in range(21)
+    ]
+    NotificationRead.objects.create(
+        notification=notices[0], user=user, read_at=now, dismissed=True
+    )
+    hidden = Notification.objects.create(
+        title="Private",
+        body="Notes",
+        status=NotificationStatus.PUBLISHED,
+        publish_at=now,
+    )
+    hidden.audience.add(Group.objects.create(name="Private history"))
+    ids = []
+    for page, size in ((1, 10), (2, 10), (3, 1)):
+        response = consumer.get("/api/notifications/history/", {"page": page})
+        assert response.status_code == 200
+        data = response.json()
+        assert data["count"] == 21
+        assert len(data["results"]) == size
+        assert bool(data["previous"]) == (page > 1)
+        assert bool(data["next"]) == (page < 3)
+        ids.extend(item["id"] for item in data["results"])
+    assert ids == [item.pk for item in notices]
+    assert consumer.get("/api/notifications/history/", {"page": 4}).status_code == 404
+    assert isinstance(consumer.get("/api/notifications/").json(), list)
+
+
 @pytest.fixture
 def audience(user):
     group = Group.objects.create(name="API readers")
@@ -64,6 +152,8 @@ def consumer(api_client, user):
 
 def endpoints(notice, release):
     return (
+        ("get", "/api/notifications/history/"),
+        ("get", "/api/releases/"),
         ("get", "/api/notifications/"),
         ("get", f"/api/notifications/{notice.pk}/"),
         ("post", f"/api/notifications/{notice.pk}/acknowledge/"),
@@ -98,10 +188,15 @@ def test_list_and_detail_contract_and_gets_have_no_read_side_effects(consumer, n
         "publish_at": notice.publish_at.isoformat().replace("+00:00", "Z"),
         "expires_at": None,
         "is_read": False,
+        "is_dismissed": False,
         "tags": [],
     }
     response = consumer.get(f"/api/notifications/{notice.pk}/")
-    assert response.json() == {**listed[0], "body": notice.body, "body_markdown": notice.body}
+    assert response.json() == {
+        **listed[0],
+        "body": notice.body,
+        "body_markdown": notice.body,
+    }
     assert not NotificationRead.objects.exists()
     assert "private" in response["Cache-Control"]
     assert "no-store" in response["Cache-Control"]
@@ -110,7 +205,32 @@ def test_list_and_detail_contract_and_gets_have_no_read_side_effects(consumer, n
     )
 
 
+def test_release_history_lists_authorized_notes_after_notification_dismissal(
+    consumer, notice, release
+):
+    tag = ReleaseTag.objects.create(name="Codebook")
+    release.tags.add(tag)
+    ReleaseTranslation.objects.create(
+        release=release, language="fr", title="Version française", label="Notes"
+    )
+    consumer.post(
+        f"/api/notifications/{notice.pk}/acknowledge/",
+        {"action": "dismiss"},
+        format="json",
+    )
+    response = consumer.get("/api/releases/", {"lang": "fr"})
+    assert response.status_code == 200
+    rows = response.json()
+    assert [row["id"] for row in rows] == [release.pk]
+    assert rows[0]["title"] == "Version française"
+    assert rows[0]["tags"] == [{"id": tag.pk, "name": "Codebook"}]
+    assert "body" not in rows[0] and "body_markdown" not in rows[0]
+    notice.audience.set([Group.objects.create(name="Private release")])
+    assert consumer.get("/api/releases/").json() == []
+
+
 def test_empty_feed_and_no_eligible_release(consumer):
+    assert consumer.get("/api/releases/").json() == []
     assert consumer.get("/api/notifications/").json() == []
     assert consumer.get("/api/releases/latest/").status_code == 404
 
@@ -136,10 +256,14 @@ def test_feed_keeps_read_items_excludes_dismissed_and_orders_by_publication(
     NotificationRead.objects.create(
         notification=older, user=user, read_at=timezone.now(), dismissed=True
     )
-    # Query parameters must not expose internal selector options.
+    # History includes this user's dismissed records; user= cannot change the actor.
     data = consumer.get("/api/notifications/?include_dismissed=true&user=999").json()
-    assert [row["id"] for row in data] == [notice.pk]
-    assert consumer.get(f"/api/notifications/{older.pk}/").status_code == 404
+    assert [row["id"] for row in data] == [notice.pk, older.pk]
+    assert data[1]["is_dismissed"] is True
+    assert [row["id"] for row in consumer.get("/api/notifications/").json()] == [
+        notice.pk
+    ]
+    assert consumer.get(f"/api/notifications/{older.pk}/").status_code == 200
 
 
 @pytest.mark.parametrize(
@@ -221,7 +345,7 @@ def test_empty_audience_reaches_signed_in_users_without_groups(
     assert consumer.get("/api/notifications/").json()[0]["is_read"] is True
     assert consumer.post(url, {"action": "dismiss"}, format="json").status_code == 200
     assert consumer.get("/api/notifications/").json() == []
-    assert consumer.get(f"/api/notifications/{notice.pk}/").status_code == 404
+    assert consumer.get(f"/api/notifications/{notice.pk}/").status_code == 200
     assert consumer.get(f"/api/releases/{release.pk}/").status_code == 200
     api_client.force_authenticate(user=None)
     assert api_client.get("/api/notifications/").status_code == 403
@@ -293,6 +417,7 @@ def test_incomplete_translation_does_not_mix_languages(consumer, notice):
     assert content["title"] == notice.title
     assert content["abstract"] == notice.abstract
     assert content["body"] == notice.body
+    assert content["body_markdown"] == notice.body
 
 
 def test_header_language_used_when_query_language_absent(consumer, notice):
@@ -305,6 +430,34 @@ def test_header_language_used_when_query_language_absent(consumer, notice):
         ).json()["language"]
         == "fr"
     )
+
+
+@pytest.mark.parametrize("translated", [False, True])
+def test_markdown_source_is_preserved_in_detail_responses(
+    consumer, notice, release, translated
+):
+    raw = '## Updates\n\n- **Exports**\n\nUse `<field>` and `a < b`.\n\n```html\n<input name="market">\n```\n\n<https://example.org/releases>'
+    if translated:
+        NotificationTranslation.objects.create(
+            notification=notice, language="fr", title="Titre", label=raw
+        )
+        ReleaseTranslation.objects.create(
+            release=release, language="fr", title="Version", label=raw
+        )
+    else:
+        notice.body = release.body = raw
+        notice.save()
+        release.save()
+    for url in (
+        f"/api/notifications/{notice.pk}/",
+        f"/api/releases/{release.pk}/",
+        "/api/releases/latest/",
+    ):
+        response = consumer.get(url, {"lang": "fr" if translated else "en"})
+        assert response.status_code == 200
+        assert response.json()["body_markdown"] == raw
+        assert response.json()["language"] == ("fr" if translated else "en")
+    assert "body_markdown" not in consumer.get("/api/notifications/").json()[0]
 
 
 @pytest.mark.parametrize("translated", [False, True])
@@ -528,7 +681,9 @@ def test_release_notes_remain_accessible_after_message_hidden(
     else:
         notice.is_active = False
     notice.save()
-    assert consumer.get(f"/api/notifications/{notice.pk}/").status_code == 404
+    assert consumer.get(f"/api/notifications/{notice.pk}/").status_code == (
+        200 if condition == "dismissed" else 404
+    )
     assert consumer.get(f"/api/releases/{release.pk}/").status_code == 200
     assert consumer.get("/api/releases/latest/").json()["id"] == release.pk
 
@@ -563,55 +718,17 @@ def test_api_schema_documents_consumer_contract():
     schema = SchemaGenerator(
         patterns=[path("api/", include("notifications.urls"))]
     ).get_schema(public=True)
-    assert len(schema["paths"]) == 5
+    assert len(schema["paths"]) == 7
+    assert "get" in schema["paths"]["/api/releases/"]
+    assert "get" in schema["paths"]["/api/notifications/history/"]
+    assert (
+        schema["components"]["schemas"]["NotificationList"]["properties"]["tags"][
+            "type"
+        ]
+        == "array"
+    )
     assert "post" in schema["paths"]["/api/notifications/{id}/acknowledge/"]
     assert "body" in schema["components"]["schemas"]["NotificationDetail"]["properties"]
     assert (
         "body" not in schema["components"]["schemas"]["NotificationList"]["properties"]
     )
-
-
-@pytest.mark.parametrize("translated", [False, True])
-def test_markdown_source_is_preserved_in_detail_responses(
-    consumer, notice, release, translated
-):
-    raw = '## Updates\n\n- **Exports**\n\nUse `<field>` and `a < b`.\n\n```html\n<input name="market">\n```\n\n<https://example.org/releases>'
-    if translated:
-        NotificationTranslation.objects.create(
-            notification=notice, language="fr", title="Titre", label=raw
-        )
-        ReleaseTranslation.objects.create(
-            release=release, language="fr", title="Version", label=raw
-        )
-    else:
-        notice.body = release.body = raw
-        notice.save()
-        release.save()
-    for url in (
-        f"/api/notifications/{notice.pk}/",
-        f"/api/releases/{release.pk}/",
-        "/api/releases/latest/",
-    ):
-        response = consumer.get(url, {"lang": "fr" if translated else "en"})
-        assert response.status_code == 200
-        assert response.json()["body_markdown"] == raw
-        assert response.json()["language"] == ("fr" if translated else "en")
-    assert "body_markdown" not in consumer.get("/api/notifications/").json()[0]
-
-
-def test_optional_multiple_release_tags_reach_release_and_notification(
-    consumer, notice, release
-):
-    tags = [
-        ReleaseTag.objects.create(name=name) for name in ("Product", "Codebook upgrade")
-    ]
-    release.tags.set(tags)
-    expected = [
-        {"id": tag.pk, "name": tag.name}
-        for tag in sorted(tags, key=lambda tag: tag.name)
-    ]
-    for url in (f"/api/releases/{release.pk}/", f"/api/notifications/{notice.pk}/"):
-        assert consumer.get(url).json()["tags"] == expected
-    assert consumer.get("/api/notifications/").json()[0]["tags"] == expected
-    release.tags.clear()
-    assert consumer.get(f"/api/releases/{release.pk}/").json()["tags"] == []

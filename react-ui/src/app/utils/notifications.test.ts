@@ -4,6 +4,7 @@ import {
   acknowledgeNotification,
   fetchNotification,
   fetchNotifications,
+  fetchNotificationHistory,
   fetchRelease,
   formatNotificationDate,
   UnexpectedResponseError,
@@ -17,6 +18,27 @@ beforeEach(() => {
 });
 
 describe("notification API helpers", () => {
+  it("loads a numbered history page and rejects malformed paginated responses", async () => {
+    const signal = new AbortController().signal;
+    const data = {
+      count: 11,
+      next: null,
+      previous: "?page=1",
+      results: [{ id: 2 }],
+    };
+    vi.mocked(API.get).mockResolvedValueOnce({ data });
+    await expect(fetchNotificationHistory("fr", signal, 2)).resolves.toEqual(
+      data,
+    );
+    expect(API.get).toHaveBeenLastCalledWith("/notifications/history/", {
+      params: { lang: "fr", page: 2 },
+      signal,
+    });
+    vi.mocked(API.get).mockResolvedValueOnce({ data: "<html>fallback</html>" });
+    await expect(fetchNotificationHistory("fr", signal)).rejects.toBeInstanceOf(
+      UnexpectedResponseError,
+    );
+  });
   it("sends the explicit language, ID, and cancellation signal", async () => {
     const signal = new AbortController().signal;
     await fetchNotifications("fr", signal);

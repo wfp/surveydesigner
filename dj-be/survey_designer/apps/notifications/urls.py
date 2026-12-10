@@ -4,6 +4,12 @@ from . import views
 
 urlpatterns = [
     path(
+        "notifications/history/",
+        views.NotificationHistoryView.as_view(),
+        name="notification-history",
+    ),
+    path("releases/", views.ReleaseListView.as_view(), name="release-list"),
+    path(
         "notifications/", views.NotificationListView.as_view(), name="notification-list"
     ),
     path(
