@@ -94,7 +94,8 @@ def test_add_forms_render_with_content_inlines(logged_admin_client, name):
     form = response.context["adminform"].form
     assert "status" not in form.fields
     assert "created_by" not in form.fields
-    assert form.fields["body"].label == "Body (English, HTML)"
+    assert form.fields["body"].label == "Body (English, Markdown)"
+    assert "Markdown" in form.fields["body"].help_text
 
 
 def test_create_release_with_translation_and_server_owned_audit(
@@ -292,7 +293,8 @@ def test_translation_forms_exclude_english_and_keep_language_widget(form_class):
     form = form_class()
     assert "en" not in dict(form.fields["language"].choices)
     assert "fr" in dict(form.fields["language"].choices)
-    assert form.fields["label"].label == "Body (HTML)"
+    assert form.fields["label"].label == "Body (Markdown)"
+    assert "Markdown" in form.fields["label"].help_text
 
 
 def test_english_translation_error_does_not_save_parent(logged_admin_client):

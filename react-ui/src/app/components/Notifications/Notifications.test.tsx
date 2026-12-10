@@ -112,6 +112,50 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("notification UI", () => {
+  it.each([false, true])(
+    "renders Markdown in the %s release detail route",
+    async (isRelease) => {
+      const body = "## Nouveautés\n\n- **Export** amélioré\n- [Aide](/help)";
+      const payload = {
+        language: "fr",
+        body: "Legacy response",
+        body_markdown: body,
+      };
+      if (isRelease) {
+        vi.mocked(api.fetchRelease).mockResolvedValueOnce({
+          ...release,
+          ...payload,
+        });
+      } else {
+        vi.mocked(api.fetchNotification).mockResolvedValueOnce({
+          ...notice,
+          ...payload,
+        });
+      }
+      setup({ path: isRelease ? "/releases/latest" : "/notifications/1" });
+      const heading = await screen.findByRole("heading", {
+        name: "Nouveautés",
+      });
+      expect(heading.closest("article")).toHaveAttribute("lang", "fr");
+      expect(screen.getByRole("link", { name: "Aide" })).toHaveAttribute(
+        "href",
+        "/help",
+      );
+      expect(screen.getByText("Export").tagName).toBe("STRONG");
+      expect(screen.queryByText("Legacy response")).not.toBeInTheDocument();
+      if (isRelease) expect(api.acknowledgeNotification).not.toHaveBeenCalled();
+      else
+        await waitFor(() =>
+          expect(api.acknowledgeNotification).toHaveBeenCalledWith(
+            1,
+            "read",
+            expect.any(AbortSignal),
+          ),
+        );
+    },
+  );
+
+
   it("hides the bell and makes no requests for signed-out users", async () => {
     setup({ loggedIn: false, nav: true });
     expect(

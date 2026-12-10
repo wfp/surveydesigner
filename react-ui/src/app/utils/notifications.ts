@@ -14,6 +14,7 @@ export interface SurveyNotification {
 
 export interface NotificationDetail extends SurveyNotification {
   body: string;
+  body_markdown?: string;
 }
 
 export interface ReleaseDetail {
@@ -22,6 +23,7 @@ export interface ReleaseDetail {
   language: string;
   title: string;
   body: string;
+  body_markdown?: string;
   released_at: string | null;
   published_at: string;
 }

@@ -4,8 +4,8 @@ from rest_framework import serializers
 from .localization import localized_content
 from .models import Notification, Release
 
-# Notification bodies are authored HTML. Never return arbitrary active HTML,
-# embedded media, CSS, or attributes to the consumer renderer.
+# Keep the legacy HTML body sanitized. The Markdown source is returned separately
+# for clients that parse and sanitize it after Markdown conversion.
 BODY_TAGS = (
     "p",
     "br",
@@ -35,10 +35,10 @@ class LocalizedContentMixin:
         content = localized_content(
             instance, self.context["request"].query_params.get("lang")
         )
-        for field in ("language", "title", "abstract", "body"):
+        for field in ("language", "title", "abstract", "body", "body_markdown"):
             if field not in self.fields:
                 continue
-            value = content[field]
+            value = content["body" if field == "body_markdown" else field]
             if field == "body":
                 value = bleach.clean(
                     value,
@@ -72,13 +72,24 @@ class NotificationListSerializer(LocalizedContentMixin, serializers.ModelSeriali
 
 
 class NotificationDetailSerializer(NotificationListSerializer):
+    body_markdown = serializers.CharField(
+        source="body",
+        read_only=True,
+        help_text="Original localized Markdown or legacy HTML. Sanitize after rendering.",
+    )
+
     class Meta(NotificationListSerializer.Meta):
-        fields = NotificationListSerializer.Meta.fields + ("body",)
+        fields = NotificationListSerializer.Meta.fields + ("body", "body_markdown")
         read_only_fields = fields
 
 
 class ReleaseSerializer(LocalizedContentMixin, serializers.ModelSerializer):
     language = serializers.CharField(read_only=True)
+    body_markdown = serializers.CharField(
+        source="body",
+        read_only=True,
+        help_text="Original localized Markdown or legacy HTML. Sanitize after rendering.",
+    )
 
     class Meta:
         model = Release
@@ -88,6 +99,7 @@ class ReleaseSerializer(LocalizedContentMixin, serializers.ModelSerializer):
             "language",
             "title",
             "body",
+            "body_markdown",
             "released_at",
             "published_at",
         )

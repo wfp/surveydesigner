@@ -9,6 +9,7 @@ import {
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import MainLayout from "../../components/Layout";
+import NotificationBody from "../../components/NotificationBody";
 import { NotificationFeed } from "../../components/Notifications";
 import { useNotifications } from "../../contexts/NotificationsContext";
 import {
@@ -165,12 +166,7 @@ export function NotificationContentPage({
                   {content.abstract}
                 </p>
               )}
-              {/* The authenticated consumer API sanitizes body HTML; titles/abstracts remain text. */}
-              <div
-                className="notification-content__body"
-                // eslint-disable-next-line react/no-danger
-                dangerouslySetInnerHTML={{ __html: content.body }}
-              />
+              <NotificationBody body={content.body_markdown ?? content.body} />
               {!release && (
                 <>
                   {!!actionError && (

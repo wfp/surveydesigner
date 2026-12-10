@@ -99,7 +99,7 @@ def test_list_and_detail_contract_and_gets_have_no_read_side_effects(consumer, n
         "is_read": False,
     }
     response = consumer.get(f"/api/notifications/{notice.pk}/")
-    assert response.json() == {**listed[0], "body": notice.body}
+    assert response.json() == {**listed[0], "body": notice.body, "body_markdown": notice.body}
     assert not NotificationRead.objects.exists()
     assert "private" in response["Cache-Control"]
     assert "no-store" in response["Cache-Control"]
@@ -567,3 +567,31 @@ def test_api_schema_documents_consumer_contract():
     assert (
         "body" not in schema["components"]["schemas"]["NotificationList"]["properties"]
     )
+
+
+@pytest.mark.parametrize("translated", [False, True])
+def test_markdown_source_is_preserved_in_detail_responses(
+    consumer, notice, release, translated
+):
+    raw = '## Updates\n\n- **Exports**\n\nUse `<field>` and `a < b`.\n\n```html\n<input name="market">\n```\n\n<https://example.org/releases>'
+    if translated:
+        NotificationTranslation.objects.create(
+            notification=notice, language="fr", title="Titre", label=raw
+        )
+        ReleaseTranslation.objects.create(
+            release=release, language="fr", title="Version", label=raw
+        )
+    else:
+        notice.body = release.body = raw
+        notice.save()
+        release.save()
+    for url in (
+        f"/api/notifications/{notice.pk}/",
+        f"/api/releases/{release.pk}/",
+        "/api/releases/latest/",
+    ):
+        response = consumer.get(url, {"lang": "fr" if translated else "en"})
+        assert response.status_code == 200
+        assert response.json()["body_markdown"] == raw
+        assert response.json()["language"] == ("fr" if translated else "en")
+    assert "body_markdown" not in consumer.get("/api/notifications/").json()[0]

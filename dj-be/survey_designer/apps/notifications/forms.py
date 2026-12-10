@@ -9,7 +9,8 @@ class ReleaseAdminForm(forms.ModelForm):
     class Meta:
         model = Release
         fields = "__all__"
-        labels = {"title": "Title (English)", "body": "Body (English, HTML)"}
+        labels = {"title": "Title (English)", "body": "Body (English, Markdown)"}
+        help_texts = {"body": "Markdown formatting and existing HTML are supported."}
         widgets = {
             "title": forms.Textarea(attrs={"rows": 2, "cols": 70}),
             "body": forms.Textarea(attrs={"rows": 10, "cols": 90}),
@@ -23,14 +24,15 @@ class NotificationAdminForm(forms.ModelForm):
         labels = {
             "title": "Title (English)",
             "abstract": "Abstract (English)",
-            "body": "Body (English, HTML)",
+            "body": "Body (English, Markdown)",
         }
         help_texts = {
+            "body": "Markdown formatting and existing HTML are supported.",
             "release": (
                 "Leave blank for a standalone notification. Publishing a release "
                 "automatically creates its linked draft notification; edit that draft "
                 "to prepare the announcement."
-            )
+            ),
         }
         widgets = {
             "title": forms.Textarea(attrs={"rows": 2, "cols": 70}),
@@ -53,7 +55,8 @@ class NotificationAdminForm(forms.ModelForm):
 class ReleaseTranslationAdminForm(TranslationForm):
     class Meta(TranslationForm.Meta):
         model = ReleaseTranslation
-        labels = {"label": "Body (HTML)"}
+        labels = {"label": "Body (Markdown)"}
+        help_texts = {"label": "Markdown formatting and existing HTML are supported."}
         widgets = {
             **TranslationForm.Meta.widgets,
             "title": forms.Textarea(attrs={"rows": 2, "cols": 30}),
@@ -64,7 +67,8 @@ class ReleaseTranslationAdminForm(TranslationForm):
 class NotificationTranslationAdminForm(TranslationForm):
     class Meta(TranslationForm.Meta):
         model = NotificationTranslation
-        labels = {"label": "Body (HTML)"}
+        labels = {"label": "Body (Markdown)"}
+        help_texts = {"label": "Markdown formatting and existing HTML are supported."}
         widgets = {
             **TranslationForm.Meta.widgets,
             "title": forms.Textarea(attrs={"rows": 2, "cols": 30}),
