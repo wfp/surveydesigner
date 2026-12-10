@@ -12,10 +12,10 @@ from .serializers import (
     AcknowledgementRequestSerializer,
     AcknowledgementSerializer,
     NotificationDetailSerializer,
-    NotificationListSerializer,
     NotificationListQuerySerializer,
-    ReleaseSerializer,
+    NotificationListSerializer,
     ReleaseListSerializer,
+    ReleaseSerializer,
 )
 from .services import acknowledge_notification
 
