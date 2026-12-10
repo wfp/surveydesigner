@@ -18,7 +18,7 @@ from django.contrib.postgres.aggregates import ArrayAgg
 from django.core import signing
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import models
-from django.db.models import Count, OuterRef, Q, Subquery, Value
+from django.db.models import Count, OuterRef, Subquery, Value
 from django.db.models.functions import Coalesce
 from django.forms.models import BaseInlineFormSet
 from django.http import HttpResponse, HttpResponseRedirect
@@ -44,6 +44,7 @@ from questions.admin_filters import (
     QuestionLevelFilter,
     QuestionModuleFilter,
     QuestionOrganizationFilter,
+    QuestionPulldataFileFilter,
     QuestionRecallPeriodFilter,
     QuestionSubmoduleFilter,
     QuestionSuffix2Filter,
@@ -238,6 +239,12 @@ class PulldataFilesFieldMixin:
                     "data-pulldata-status-url": reverse_lazy("pulldata-status"),
                 },
             )
+            # pulldata_status.js hides the field until an expression calls pulldata().
+            kwargs["help_text"] = (
+                "Shown when an expression calls pulldata(). Attach the CSV file "
+                "each call reads: pulldata('wfl_0_2_girls', ...) needs "
+                "wfl_0_2_girls.csv."
+            )
             # Skips the admin's "Hold down Control" hint, which select2 doesn't need.
             return db_field.formfield(**kwargs)
         return super().formfield_for_manytomany(db_field, request, **kwargs)
@@ -361,36 +368,13 @@ class ChoiceGroupAdmin(
         return super().formfield_for_foreignkey(db_field, request, **kwargs)
 
 
-@admin.register(ChoiceGroupFile)
-class ChoiceGroupFileAdmin(
-    CollationSafeSearchAdminMixin,
-    ObjectPermissionMixin,
-    AdminUserTrackingMixin,
-    FormFieldOverridesMixin,
-    admin.ModelAdmin,
-):
-    form = ChoiceGroupFileAdminModelForm
-    exclude = ("created_by", "updated_by")
-    list_display = (
-        "name",
-        "description",
-        "csv_file",
-        "notes",
-        "question_list_button",
-        "modified_by",
-        "modified_on",
-    )
-    search_fields = ("name",)
-    list_filter = ("date_updated",)
-
+class QuestionFileAdminMixin:
     def get_queryset(self, request):
         queryset = super().get_queryset(request)
 
         question_count = (
             BaseQuestion.objects.filter(
-                Q(root_question__choices_file=OuterRef("pk"))
-                | Q(sub_question__suffix__choices_file=OuterRef("pk"))
-                | Q(sub_question__suffix_2__choices_file=OuterRef("pk"))
+                self.question_file_filter.question_condition(OuterRef("pk"))
             )
             .order_by()
             .annotate(group_marker=Value(1))
@@ -415,7 +399,7 @@ class ChoiceGroupFileAdmin(
         if not obj.id:
             return "-"
         question_count = getattr(obj, "question_count", "-")
-        query_params = f"?{QuestionChoiceFileFilter.parameter_name}={obj.id}"
+        query_params = f"?{self.question_file_filter.parameter_name}={obj.id}"
         url = get_model_admin_base_url(BaseQuestion, "_changelist") + query_params
         on_click = f"window.open('{url}', 'popup', 'width=1200,height=600')"
         return format_html(
@@ -424,6 +408,31 @@ class ChoiceGroupFileAdmin(
             display=f"{question_count}",
         )
 
+
+@admin.register(ChoiceGroupFile)
+class ChoiceGroupFileAdmin(
+    QuestionFileAdminMixin,
+    CollationSafeSearchAdminMixin,
+    ObjectPermissionMixin,
+    AdminUserTrackingMixin,
+    FormFieldOverridesMixin,
+    admin.ModelAdmin,
+):
+    form = ChoiceGroupFileAdminModelForm
+    question_file_filter = QuestionChoiceFileFilter
+    exclude = ("created_by", "updated_by")
+    list_display = (
+        "name",
+        "description",
+        "csv_file",
+        "notes",
+        "question_list_button",
+        "modified_by",
+        "modified_on",
+    )
+    search_fields = ("name",)
+    list_filter = ("date_updated",)
+
     def save_model(self, request, obj, form, change):
         obj._request_user = request.user
         super().save_model(request, obj, form, change)
@@ -431,18 +440,21 @@ class ChoiceGroupFileAdmin(
 
 @admin.register(PulldataFile)
 class PulldataFileAdmin(
+    QuestionFileAdminMixin,
     ObjectPermissionMixin,
     AdminUserTrackingMixin,
     FormFieldOverridesMixin,
     admin.ModelAdmin,
 ):
     form = PulldataFileAdminForm
+    question_file_filter = QuestionPulldataFileFilter
     change_form_template = "admin/questions/pulldatafile/change_form.html"
     list_display = (
         "filename",
         "columns",
         "description",
         "id",
+        "question_list_button",
         "modified_by",
         "modified_on",
     )
@@ -1090,6 +1102,7 @@ class BaseQuestionAdmin(
         QuestionModuleFilter,
         QuestionChoiceFilter,
         QuestionChoiceFileFilter,
+        QuestionPulldataFileFilter,
         QuestionSuffixFilter,
         QuestionSuffix2Filter,
         QuestionRecallPeriodFilter,
