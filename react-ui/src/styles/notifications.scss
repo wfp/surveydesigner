@@ -245,6 +245,12 @@
   gap: 0.5rem;
   font-size: 0.875rem;
 }
+.release-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  margin-block: 0.5rem;
+}
 .notification-content {
   padding-top: 1.5rem;
   overflow-wrap: anywhere;

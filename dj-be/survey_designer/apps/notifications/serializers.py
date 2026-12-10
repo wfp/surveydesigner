@@ -1,8 +1,9 @@
 import bleach
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from .localization import localized_content
-from .models import Notification, Release
+from .models import Notification, Release, ReleaseTag
 
 # Keep the legacy HTML body sanitized. The Markdown source is returned separately
 # for clients that parse and sanitize it after Markdown conversion.
@@ -51,7 +52,24 @@ class LocalizedContentMixin:
         return data
 
 
+class ReleaseTagSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ReleaseTag
+        fields = ("id", "name")
+        read_only_fields = fields
+
+
 class NotificationListSerializer(LocalizedContentMixin, serializers.ModelSerializer):
+    tags = serializers.SerializerMethodField()
+
+    @extend_schema_field(ReleaseTagSerializer(many=True))
+    def get_tags(self, instance):
+        return (
+            ReleaseTagSerializer(instance.release.tags.all(), many=True).data
+            if instance.release_id
+            else []
+        )
+
     language = serializers.CharField(read_only=True)
     release_id = serializers.IntegerField(read_only=True, allow_null=True)
     is_read = serializers.BooleanField(read_only=True)
@@ -67,6 +85,7 @@ class NotificationListSerializer(LocalizedContentMixin, serializers.ModelSeriali
             "publish_at",
             "expires_at",
             "is_read",
+            "tags",
         )
         read_only_fields = fields
 
@@ -84,6 +103,7 @@ class NotificationDetailSerializer(NotificationListSerializer):
 
 
 class ReleaseSerializer(LocalizedContentMixin, serializers.ModelSerializer):
+    tags = ReleaseTagSerializer(many=True, read_only=True)
     language = serializers.CharField(read_only=True)
     body_markdown = serializers.CharField(
         source="body",
@@ -96,6 +116,7 @@ class ReleaseSerializer(LocalizedContentMixin, serializers.ModelSerializer):
         fields = (
             "id",
             "business_version",
+            "tags",
             "language",
             "title",
             "body",

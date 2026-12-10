@@ -16,6 +16,7 @@ from .models import (
     NotificationRead,
     NotificationTranslation,
     Release,
+    ReleaseTag,
     ReleaseTranslation,
 )
 from .services import (
@@ -126,8 +127,15 @@ class NotificationContentAdmin(
         formset.save_m2m()
 
 
+@admin.register(ReleaseTag)
+class ReleaseTagAdmin(admin.ModelAdmin):
+    search_fields = ("name",)
+    list_display = ("name",)
+
+
 @admin.register(Release)
 class ReleaseAdmin(NotificationContentAdmin):
+    autocomplete_fields = ("tags",)
     form = ReleaseAdminForm
     actions = ("publish_releases",)
     inlines = (ReleaseTranslationInline,)
@@ -155,6 +163,7 @@ class ReleaseAdmin(NotificationContentAdmin):
             {
                 "fields": (
                     "business_version",
+                    "tags",
                     "configuration_version",
                     "status",
                     "published_at",

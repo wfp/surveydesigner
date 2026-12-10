@@ -2,6 +2,7 @@ import { Cookies } from "react-cookie";
 import { API } from ".";
 
 export interface SurveyNotification {
+  tags?: ReleaseTag[];
   id: number;
   release_id: number | null;
   language: string;
@@ -18,6 +19,7 @@ export interface NotificationDetail extends SurveyNotification {
 }
 
 export interface ReleaseDetail {
+  tags?: ReleaseTag[];
   id: number;
   business_version: string;
   language: string;
@@ -41,6 +43,11 @@ export class UnexpectedResponseError extends Error {
     super(`Unexpected response from ${endpoint}`);
     this.name = "UnexpectedResponseError";
   }
+}
+
+export interface ReleaseTag {
+  id: number;
+  name: string;
 }
 
 export const fetchNotifications = async (lang: string, signal: AbortSignal) => {

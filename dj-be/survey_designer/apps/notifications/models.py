@@ -12,7 +12,18 @@ from django.utils import timezone
 from .const import NotificationStatus, ReleaseStatus
 
 
+class ReleaseTag(models.Model):
+    name = models.CharField(max_length=255, unique=True)
+
+    class Meta:
+        ordering = ("name",)
+
+    def __str__(self):
+        return self.name
+
+
 class Release(UserTrackingMixin, TimestampMixin, SoftDeleteMixin):
+    tags = models.ManyToManyField(ReleaseTag, blank=True, related_name="releases")
     business_version = models.CharField(max_length=255, unique=True)
     github_tag = models.CharField(max_length=255, blank=True)
     github_release_id = models.CharField(max_length=255, blank=True)

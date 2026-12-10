@@ -14,6 +14,7 @@ from notifications.models import (
     NotificationRead,
     NotificationTranslation,
     Release,
+    ReleaseTag,
     ReleaseTranslation,
 )
 from rest_framework.authtoken.models import Token
@@ -97,6 +98,7 @@ def test_list_and_detail_contract_and_gets_have_no_read_side_effects(consumer, n
         "publish_at": notice.publish_at.isoformat().replace("+00:00", "Z"),
         "expires_at": None,
         "is_read": False,
+        "tags": [],
     }
     response = consumer.get(f"/api/notifications/{notice.pk}/")
     assert response.json() == {**listed[0], "body": notice.body, "body_markdown": notice.body}
@@ -595,3 +597,21 @@ def test_markdown_source_is_preserved_in_detail_responses(
         assert response.json()["body_markdown"] == raw
         assert response.json()["language"] == ("fr" if translated else "en")
     assert "body_markdown" not in consumer.get("/api/notifications/").json()[0]
+
+
+def test_optional_multiple_release_tags_reach_release_and_notification(
+    consumer, notice, release
+):
+    tags = [
+        ReleaseTag.objects.create(name=name) for name in ("Product", "Codebook upgrade")
+    ]
+    release.tags.set(tags)
+    expected = [
+        {"id": tag.pk, "name": tag.name}
+        for tag in sorted(tags, key=lambda tag: tag.name)
+    ]
+    for url in (f"/api/releases/{release.pk}/", f"/api/notifications/{notice.pk}/"):
+        assert consumer.get(url).json()["tags"] == expected
+    assert consumer.get("/api/notifications/").json()[0]["tags"] == expected
+    release.tags.clear()
+    assert consumer.get(f"/api/releases/{release.pk}/").json()["tags"] == []

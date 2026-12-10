@@ -28,7 +28,7 @@ def notifications_for_user(user, *, include_dismissed=False):
     return (
         queryset.annotate(is_read=Exists(user_state.filter(read_at__isnull=False)))
         .select_related("release")
-        .prefetch_related("translations")
+        .prefetch_related("translations", "release__tags")
     )
 
 
@@ -49,4 +49,4 @@ def releases_for_user(user):
     matching_audience = audience.filter(group_id__in=user.groups.values("pk"))
     return queryset.filter(
         ~Exists(audience) | Exists(matching_audience)
-    ).prefetch_related("translations")
+    ).prefetch_related("translations", "tags")

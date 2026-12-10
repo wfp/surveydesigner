@@ -10,6 +10,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import MainLayout from "../../components/Layout";
 import NotificationBody from "../../components/NotificationBody";
+import ReleaseTags from "../../components/Notifications/ReleaseTags";
 import { NotificationFeed } from "../../components/Notifications";
 import { useNotifications } from "../../contexts/NotificationsContext";
 import {
@@ -147,6 +148,7 @@ export function NotificationContentPage({
               dir="auto"
             >
               <h2>{content.title}</h2>
+              <ReleaseTags tags={content.tags} />
               <div className="notification-content__meta">
                 {"business_version" in content && (
                   <span>

@@ -6,6 +6,7 @@ import { Link, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useNotifications } from "../../contexts/NotificationsContext";
 import { formatNotificationDate } from "../../utils/notifications";
+import ReleaseTags from "./ReleaseTags";
 
 export function NotificationFeed({
   onNavigate,
@@ -87,6 +88,7 @@ export function NotificationFeed({
               >
                 {item.title}
               </Link>
+              <ReleaseTags tags={item.tags} />
               {item.abstract && (
                 <p className="notification-feed__summary">{item.abstract}</p>
               )}

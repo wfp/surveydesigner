@@ -112,6 +112,20 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("notification UI", () => {
+  it("shows multiple release tags beside release content", async () => {
+    vi.mocked(api.fetchRelease).mockResolvedValueOnce({
+      ...release,
+      tags: [
+        { id: 1, name: "Product" },
+        { id: 2, name: "Codebook upgrade" },
+      ],
+    });
+    setup({ path: "/releases/latest" });
+    expect(await screen.findByText("Product")).toBeVisible();
+    expect(screen.getByText("Codebook upgrade")).toBeVisible();
+  });
+
+
   it.each([false, true])(
     "renders Markdown in the %s release detail route",
     async (isRelease) => {
