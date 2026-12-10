@@ -61,6 +61,7 @@ async function consumerAPI(page: Page, signedIn = true, markdownBody?: string) {
         signedIn ? 200 : 403,
       );
     if (pathname === "/api/notifications/history/") {
+      if (failLists) return respond({ detail: "Temporarily unavailable" }, 503);
       const pageNumber = Number(
         new URL(request.url()).searchParams.get("page") || 1,
       );
@@ -295,13 +296,15 @@ test("notification failures remain recoverable", async ({ page }) => {
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByRole("link", { name: notice.title })).toBeVisible();
   api.failWrites(true);
-  await page.getByRole("button", { name: `Dismiss ${notice.title}` }).click();
-  await expect(page.getByRole("alert")).toContainText("could not be saved");
-  await expect(page.getByRole("link", { name: notice.title })).toBeVisible();
+  await page.getByRole("button", { name: /^Notifications/ }).click();
+  const panel = page.getByRole("region", { name: "Notifications" });
+  await panel.getByRole("button", { name: `Dismiss ${notice.title}` }).click();
+  await expect(panel.getByRole("alert")).toContainText("could not be saved");
+  await expect(panel.getByRole("link", { name: notice.title })).toBeVisible();
   api.failWrites(false);
-  await page.getByRole("button", { name: `Dismiss ${notice.title}` }).click();
+  await panel.getByRole("button", { name: `Dismiss ${notice.title}` }).click();
   await expect(
-    page.getByText("You're all caught up. No notifications to show."),
+    panel.getByText("You're all caught up. No notifications to show."),
   ).toBeVisible();
 });
 

@@ -168,8 +168,15 @@ def test_release_list_localization_uses_constant_queries(
         ReleaseTranslation.objects.create(
             release=release, language="fr", title="French", label="French notes"
         )
-    with django_assert_num_queries(2):
-        content = [localized_content(row, "fr") for row in releases_for_user(user)]
+    # Releases, translations, and tags are each fetched in one batch.
+    with django_assert_num_queries(3):
+        content = [
+            {
+                **localized_content(row, "fr"),
+                "tags": [tag.name for tag in row.tags.all()],
+            }
+            for row in releases_for_user(user)
+        ]
     assert len(content) == 4
 
 
