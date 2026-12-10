@@ -3,7 +3,7 @@ import "@testing-library/jest-dom";
 import { Provider } from "react-redux";
 import {API} from "../../utils";
 import { vi } from "vitest";
-import { render } from "../../utils/tests";
+import { render, waitFor } from "../../utils/tests";
 import Generate from "./index";
 import { createTestStore } from "../../redux/store";
 
@@ -25,6 +25,10 @@ describe("Generate", () => {
   it("should match snapshot", async () => {
     const { container } = render(<Generate next={vi.fn()} />, {
       wrapper: Wrapper,
+    });
+
+    await waitFor(() => {
+      expect(API.get).toHaveBeenCalledWith("/accounts/user/");
     });
 
     expect(container).toMatchSnapshot();

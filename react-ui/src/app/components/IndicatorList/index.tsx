@@ -1,5 +1,5 @@
 import React from "react";
-import { Draggable } from "react-beautiful-dnd";
+import { Draggable } from "@hello-pangea/dnd";
 import { Control, Controller } from "react-hook-form";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
@@ -44,7 +44,7 @@ function IndicatorList({
         modifiers={[]}
         placement="top"
         trigger="hover"
-        useWrapper
+        createRefWrapper
       >
         {label}
       </Tooltip>
@@ -83,7 +83,7 @@ function IndicatorList({
                     }
                     onChange={(event, checked) => {
                       event.persist();
-                      handleIndicatorOnChange(checked, indicator, event);
+                      handleIndicatorOnChange(checked ?? false, indicator, event);
                     }}
                   />
                   {/* Admin link icon */}

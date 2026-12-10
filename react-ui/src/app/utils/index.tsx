@@ -1,9 +1,9 @@
 import axios from "axios";
 import { Link, Text } from "@wfp/react";
-import ReactMarkdown from "react-markdown";
+import ReactMarkdown, { ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import React, { PropsWithChildren, ReactElement } from "react";
-import { ReactMarkdownProps } from "react-markdown/lib/complex-types";
+
 import { FrontendContent, SavedSurvey } from "../types/api";
 
 /*
@@ -70,15 +70,15 @@ function TextRenderer(props: TextRendererProps) {
   return <Text>{props.children}</Text>;
 }
 
-type ImgRendererProps = JSX.IntrinsicElements["img"] & ReactMarkdownProps;
+type ImgRendererProps = React.ComponentProps<"img"> & ExtraProps;
 
 function ImgRenderer(props: ImgRendererProps) {
   // use div "img-wrapper" and wrap props in <img>
   return (
     <div className="img-wrapper">
       <img
-        alt={`${props.node.properties?.alt}`}
-        src={`${props.node.properties?.src}`}
+        alt={props.alt ?? ""}
+        src={props.src}
       />
     </div>
   );

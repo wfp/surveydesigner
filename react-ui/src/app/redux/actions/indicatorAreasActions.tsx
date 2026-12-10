@@ -1,4 +1,5 @@
 import { API } from "../../utils";
+import { AxiosError, isAxiosError } from "axios";
 import { createAppAsyncThunk } from "../store";
 import { indicatorAreasActions } from "../reducers/indicatorAreasReducer";
 import { indicatorsActions } from "../reducers/indicatorsReducer";
@@ -66,8 +67,11 @@ export const fetchIndicatorAreas = createAppAsyncThunk(
       dispatch(indicatorAreasActions.setIndicatorAreas(orderedAreaByIdList));
       dispatch(indicatorsActions.setIndicators(res.data));
     } catch (err) {
-      dispatch(indicatorAreasActions.setIndicatorAreasError(err));
-      dispatch(indicatorsActions.setIndicatorsError(err));
+      const error = isAxiosError(err)
+        ? err
+        : new AxiosError(err instanceof Error ? err.message : "Could not load indicators");
+      dispatch(indicatorAreasActions.setIndicatorAreasError(error));
+      dispatch(indicatorsActions.setIndicatorsError(error));
     }
   },
 );

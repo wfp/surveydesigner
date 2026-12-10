@@ -97,6 +97,7 @@ export interface ChoiceTranslation {
  * @interface FrontendContent
  */
 export interface FrontendContent {
+  is_active?: boolean;
   /**
    *
    * @type {number}
@@ -613,6 +614,7 @@ export interface SubQuestionTranslation {
  * @interface Submodule
  */
 export interface Submodule {
+  is_active?: boolean;
   /**
    *
    * @type {number}
@@ -1330,5 +1332,5 @@ export interface SavedSurvey {
    * @type {Array<{ language: string; language_display: string }>}
    * @memberof SavedSurvey
    */
-  languages: Array<{ language: string; language_display: string }>;
+  languages: ChoiceTranslation[];
 }

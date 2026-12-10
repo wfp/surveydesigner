@@ -1,7 +1,7 @@
 import React from "react";
 import "@testing-library/jest-dom";
 import { Provider } from "react-redux";
-import { DragDropContext, Droppable } from "react-beautiful-dnd";
+import { DragDropContext, Droppable } from "@hello-pangea/dnd";
 import { useForm } from "react-hook-form";
 import { render } from "../../utils/tests";
 import IndicatorAreaListItem from "./index";

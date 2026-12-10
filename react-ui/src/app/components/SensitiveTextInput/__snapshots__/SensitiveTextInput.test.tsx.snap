@@ -20,7 +20,6 @@ exports[`SensitiveTextInput > should match snapshot  1`] = `
           class="wfp--input wfp--input wfp--text-input"
           data-testid="textinput"
           type="password"
-          value=""
         />
       </div>
     </div>

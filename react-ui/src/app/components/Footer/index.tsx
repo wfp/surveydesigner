@@ -11,7 +11,7 @@ function Footer() {
   const metaContent = `${n} ©${t("footer.wfp")}`;
   return (
     <div>
-      <WFPFooter external metaContent={metaContent} pageWidth="lg">
+      <WFPFooter metaContent={metaContent} pageWidth="lg">
         <div>
           <ul className="wfp--footer__list">
             <li>

@@ -8,7 +8,7 @@ import { SavedSurvey } from "../../types/api";
 
 export interface DeleteSavedSurveyModalOptionsInterface {
   isOpen: boolean;
-  uuid: number | null;
+  uuid: SavedSurvey["uuid"] | null;
 }
 
 interface DeleteSavedSurveyModalProps {
@@ -49,9 +49,7 @@ export function DeleteSavedSurveyModal({
       }}
       modalHeading={t("deleteSavedSurveyModal.modalHeading")}
       primaryButtonText={t("actions.delete")}
-      secondaryButtonText={t("actions.cancel")}
-      danger
-    >
+      secondaryButtonText={t("actions.cancel")}    >
       <div className="delete-saved-survey-text">
         <div>
           {t("deleteSavedSurveyModal.delete")}

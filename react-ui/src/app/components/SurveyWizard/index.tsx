@@ -229,9 +229,14 @@ function SurveyWizard() {
   const next = useCallback(
     (): PrevNextStepCallback => (nextCallback, prevCallback) => {
       if (step !== goToStep) {
+        // Consume this click even if validation fails. Form edits must not
+        // replay a previous navigation request when their callbacks change.
+        const targetStep = goToStep;
+        setGoToStep(step);
         const proceed = () => {
-          setStep(goToStep);
-          navigate(`/design/${paths[goToStep]}`);
+          setStep(targetStep);
+          setGoToStep(targetStep);
+          navigate(`/design/${paths[targetStep]}`);
         };
 
         if (goToStep > step) {
@@ -355,7 +360,7 @@ function SurveyWizard() {
         isFetching={savedSurveys.isLoading}
         count={savedSurveyLabelsData ? savedSurveyLabelsData.length : 0}
         actions={{
-          edit: (surveyID: number) => {
+          edit: (surveyID: string | number) => {
             dispatch(modulesActions.clearModules());
             const survey =
               savedSurveys.data !== null
@@ -368,10 +373,10 @@ function SurveyWizard() {
             setSelectedSurveyToEdit(survey || null);
             setModuleCriteriaWereChanged(false);
           },
-          delete: (surveyID: number) => {
+          delete: (surveyID: string | number) => {
             setDeleteSavedSurveyModalOptions({ uuid: surveyID, isOpen: true });
           },
-          share: (surveyID: number) => {
+          share: (surveyID: string | number) => {
             setShareSavedSurveyModalOptions({ uuid: surveyID, isOpen: true });
           },
         }}
@@ -409,10 +414,10 @@ function SurveyWizard() {
         }}
       >
         {step > 0 ? t("actions.previous") : t("surveyWizard.savedSurveys")}
-        <FontAwesomeIcon
+        <FontAwesomeIcon aria-hidden={false} role="img"
           icon={faArrowLeft}
           className="wfp--btn__icon"
-          description="previous"
+          aria-label="previous"
         />
       </Button>
     );
@@ -489,10 +494,10 @@ function SurveyWizard() {
                       placement="top"
                       trigger="hover"
                     >
-                      <FontAwesomeIcon
+                      <FontAwesomeIcon aria-hidden={false} role="img"
                         icon={faCircleQuestion}
                         className="wfp--btn__icon info-icon"
-                        description="help"
+                        aria-label="help"
                         style={{ marginLeft: "0.5rem" }}
                       />
                     </Tooltip>
@@ -705,10 +710,10 @@ function SurveyWizard() {
                       }}
                     >
                       {t("actions.next")}
-                      <FontAwesomeIcon
+                      <FontAwesomeIcon aria-hidden={false} role="img"
                         icon={faArrowRight}
                         className="wfp--btn__icon"
-                        description="next"
+                        aria-label="next"
                       />
                     </Button>
                   ) : (
@@ -744,10 +749,10 @@ function SurveyWizard() {
                       }}
                     >
                       {t("actions.save")}
-                      <FontAwesomeIcon
+                      <FontAwesomeIcon aria-hidden={false} role="img"
                         icon={faFloppyDisk}
                         className="wfp--btn__icon"
-                        description="save"
+                        aria-label="save"
                       />
                     </Button>
                   </div>

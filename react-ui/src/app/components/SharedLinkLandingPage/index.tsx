@@ -23,9 +23,10 @@ import DocFetcher from "../DocFetcher";
 
 interface ActionButtonInterface {
   id: string;
-  label: string | JSX.Element;
+  label: string | React.JSX.Element;
   onClick: () => void;
   icon: IconType;
+  kind?: React.ComponentProps<typeof Button>["kind"];
   backgroundColor?: string;
   disabled?: boolean;
 }
@@ -44,7 +45,7 @@ function SharedLinkLandingPage() {
   const [xlsLoading, setXlsLoading] = useState(false);
 
   useEffect(() => {
-    dispatch(fetchSavedSurvey({ uuid }));
+    if (uuid) dispatch(fetchSavedSurvey({ uuid }));
   }, [uuid]);
 
   if (isLoading) {
@@ -70,7 +71,7 @@ function SharedLinkLandingPage() {
         const res = await dispatch(
           getSavedSurveyCopy({ uuid: sharedSurvey.uuid }),
         ).unwrap();
-        const newUuid = res.uuid ?? res.data?.uuid; // safe either way
+        const newUuid = res.data.uuid; // safe either way
         if (!newUuid) throw new Error("No uuid in copy response");
         dispatch(savedSurveysActions.clearSavedSurveyDetail());
         dispatch(fetchSavedSurveys({}));

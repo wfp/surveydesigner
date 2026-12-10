@@ -6,11 +6,11 @@ import React, {
 } from "react";
 
 import { Button, Loading } from "@wfp/react";
-import { ButtonKind } from "@wfp/react/src/types/utils";
-import { useDispatch } from "react-redux";
-import { CellProps, Column } from "react-table";
+type ButtonKind = React.ComponentProps<typeof Button>["kind"];
+import { useAppDispatch } from "../../redux/store";
+import { CellContext } from "@tanstack/react-table";
 import { useTranslation } from "react-i18next";
-import TableComponent from "../TableComponent";
+import TableComponent, { DataColumn } from "../TableComponent";
 import Filters from "../Filters";
 import { fetchSavedSurveys } from "../../redux/actions/savedSurveysActions";
 
@@ -36,36 +36,38 @@ interface ActionComponentInterface {
 }
 
 export interface ActionsInterface {
-  edit: (id: number) => void;
-  delete: (id: number) => void;
-  share: (id: number) => void;
+  edit: (id: string | number) => void;
+  delete: (id: string | number) => void;
+  share: (id: string | number) => void;
 }
 
 export const generateActions = (
-  original: { uuid: number },
+  original: ColumnData,
   actions: ActionsInterface,
-  t: (string: string) => string
+  t: (string: string) => string,
 ) => {
+  const uuid = original.uuid;
+  if (uuid === undefined) return null;
   const actionComponents: ActionComponentInterface[] = [
     {
       text: t("actions.edit"),
       Component: Button,
       kind: "primary",
-      onClick: () => actions.edit(original.uuid),
+      onClick: () => actions.edit(uuid),
       id: `edit-${original.uuid}`,
     },
     {
       text: t("actions.share"),
       Component: Button,
       kind: "primary",
-      onClick: () => actions.share(original.uuid),
+      onClick: () => actions.share(uuid),
       id: `share-${original.uuid}`,
     },
     {
       text: t("actions.delete"),
       Component: Button,
       kind: "danger--primary",
-      onClick: () => actions.delete(original.uuid),
+      onClick: () => actions.delete(uuid),
       id: `delete-${original.uuid}`,
     },
   ];
@@ -89,16 +91,9 @@ export const generateActions = (
 };
 
 type ColumnData = {
-  id: number;
-  name: string;
-  organizations: string;
-  survey_category: string;
-  survey_type: string;
-  survey_mode: string;
-  attributes: string;
-  updated_at: string;
-  sortable_updated_at: string;
-  actions: string;
+  uuid?: string | number;
+  updated_at?: string;
+  [key: string]: unknown;
 };
 
 const SurveyTable = React.forwardRef(
@@ -109,15 +104,15 @@ const SurveyTable = React.forwardRef(
       count,
       actions,
     }: {
-      data?: unknown[];
+      data?: ColumnData[];
       isFetching: boolean;
       count: number;
       actions: ActionsInterface;
     },
-    ref
+    ref,
   ) => {
     const { t } = useTranslation();
-    const dispatch = useDispatch();
+    const dispatch = useAppDispatch();
 
     const [filters, setFilters] = useState({});
     const [paginationFilters, setPaginationFilters] = useState({});
@@ -131,7 +126,7 @@ const SurveyTable = React.forwardRef(
       loadPage(filters);
     }, [filters]);
 
-    const loadPage = (filterParams: object) => {
+    const loadPage = (filterParams: Record<string, unknown>) => {
       dispatch(fetchSavedSurveys(filterParams));
     };
 
@@ -150,45 +145,45 @@ const SurveyTable = React.forwardRef(
       clearFilters,
     }));
 
-    const columns: Column<ColumnData>[] = [
+    const columns: DataColumn<ColumnData>[] = [
       {
-        Header: t("surveyTable.name"),
-        accessor: "name",
+        header: t("surveyTable.name"),
+        accessorKey: "name",
       },
       {
-        Header: t("surveyTable.organizations"),
-        accessor: "organizations",
+        header: t("surveyTable.organizations"),
+        accessorKey: "organizations",
       },
       {
-        Header: t("surveyTable.category"),
-        accessor: "survey_category",
+        header: t("surveyTable.category"),
+        accessorKey: "survey_category",
       },
       {
-        Header: t("surveyTable.type"),
-        accessor: "survey_type",
+        header: t("surveyTable.type"),
+        accessorKey: "survey_type",
       },
       {
-        Header: t("surveyTable.mode"),
-        accessor: "survey_mode",
+        header: t("surveyTable.mode"),
+        accessorKey: "survey_mode",
       },
       {
-        Header: t("surveyTable.context"),
-        accessor: "attributes",
+        header: t("surveyTable.context"),
+        accessorKey: "attributes",
       },
       {
-        Header: t("surveyTable.lastSavedDate"),
-        accessor: "sortable_updated_at", // Use sortable_updated_at for sorting
-        Cell: ({ row }) => (
+        header: t("surveyTable.lastSavedDate"),
+        accessorKey: "sortable_updated_at", // Use sortable_updated_at for sorting
+        cell: ({ row }) => (
           // Display formatted_updated_at
           <span>{row.original.updated_at}</span>
         ),
       },
       {
-        Header: "",
-        accessor: "actions",
-        Cell: (d: CellProps<ColumnData>) =>
+        header: "",
+        accessorKey: "actions",
+        cell: (d: CellContext<ColumnData, unknown>) =>
           generateActions(d.row.original, actions, t),
-        disableSortBy: true,
+        enableSorting: false,
       },
     ];
 
@@ -221,7 +216,7 @@ const SurveyTable = React.forwardRef(
         </div>
       </div>
     );
-  }
+  },
 );
 
 SurveyTable.displayName = "SurveyTable";
