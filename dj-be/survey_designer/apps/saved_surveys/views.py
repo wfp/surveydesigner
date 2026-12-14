@@ -1,5 +1,6 @@
 import uuid as uuid_
 
+from django.db.models import Q
 from django_filters import rest_framework as filters
 from rest_framework import mixins
 from rest_framework.decorators import action
@@ -30,6 +31,7 @@ class SavedSurveyFilter(filters.FilterSet):
     attributes = filters.CharFilter(
         field_name="attributes__label", lookup_expr="icontains"
     )
+    country = filters.CharFilter(method="filter_country")
     start_date = filters.DateTimeFilter(field_name="date_updated", lookup_expr="gte")
     end_date = filters.DateTimeFilter(field_name="date_updated", lookup_expr="lte")
 
@@ -41,9 +43,19 @@ class SavedSurveyFilter(filters.FilterSet):
             "survey_category",
             "survey_type",
             "survey_mode",
+            "country",
             "start_date",
             "end_date",
         ]
+
+    def filter_country(self, queryset, name, value):
+        """Match the country name or ISO3; "global" finds surveys without one."""
+
+        value = value.strip()
+        query = Q(country__name__icontains=value) | Q(country__iso3__iexact=value)
+        if "global".startswith(value.casefold()):
+            query |= Q(country__isnull=True)
+        return queryset.filter(query).distinct()
 
 
 class SavedSurveyViewset(
@@ -70,6 +82,7 @@ class SavedSurveyViewset(
             "survey_category",
             "survey_type",
             "survey_mode",
+            "country",
             "indicators",
             "submodules",
             "attributes",

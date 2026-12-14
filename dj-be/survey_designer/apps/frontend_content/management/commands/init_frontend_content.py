@@ -93,6 +93,7 @@ Recall Periods, please go to the [Help Page](/help))."""
     "surveyCategoryTooltip": "Please select one of the main survey categories below.",
     "surveyTypeToolTip": "Please select a survey type. Survey types are associated with survey categories, so please make sure to have selected the right survey category.",
     "surveyModeToolTip": "Please select one of the three possible survey modes.",
+    "surveyCountryToolTip": "Select the country the survey is for. Country-specific choice lists and pull data files then only include that country's rows. Leave it empty for a Global survey with every country's rows.",
     "contextToolTip": "Please select all the Context elements you need. Context elements help adapt a survey to specific context or needs.",
 }
 

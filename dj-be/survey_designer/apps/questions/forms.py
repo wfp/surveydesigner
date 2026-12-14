@@ -773,10 +773,47 @@ class UploadQuestionsForm(Form):
         return file
 
 
-class ChoiceGroupFileAdminModelForm(ModelForm):
+class CountryColumnFormMixin:
+    """Offer the stored file's headers as choices for the country column."""
+
+    def stored_headers(self):
+        return []
+
+    def _setup_country_column(self):
+        field = self.fields.get("country_column")
+        if field is None:
+            return
+        try:
+            headers = self.stored_headers()
+        except Exception:
+            headers = []
+        if headers:
+            current = self.initial.get("country_column") or ""
+            choices = [(header, header) for header in headers]
+            if current and current not in headers:
+                choices.insert(0, (current, f"{current} (not in the file)"))
+            field.widget = forms.Select(choices=choices)
+            field.help_text = (
+                "Column holding each row's ISO3 country code. A new upload is "
+                "checked for this column when you save."
+            )
+
+
+class ChoiceGroupFileAdminModelForm(CountryColumnFormMixin, ModelForm):
     class Meta:
         model = ChoiceGroupFile
         fields = "__all__"
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._setup_country_column()
+
+    def stored_headers(self):
+        from questions.services.country_files import read_csv_headers
+
+        if self.instance.pk and self.instance.csv_file:
+            return read_csv_headers(self.instance.csv_file)
+        return []
 
     def clean_csv_file(self):
         csv_file = self.cleaned_data.get("csv_file")
@@ -789,10 +826,17 @@ class ChoiceGroupFileAdminModelForm(ModelForm):
         return csv_file
 
 
-class PulldataFileAdminForm(ModelForm):
+class PulldataFileAdminForm(CountryColumnFormMixin, ModelForm):
     class Meta:
         model = PulldataFile
-        fields = ("file", "description")
+        fields = ("file", "description", "is_country_specific", "country_column")
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._setup_country_column()
+
+    def stored_headers(self):
+        return [str(column) for column in (self.instance.columns or [])]
 
     def clean_file(self):
         from questions.services.pulldata import (

@@ -1,5 +1,6 @@
 from typing import Dict, List
 
+from countries.models import Country
 from django.conf import settings
 from modules.models import (
     Indicator,
@@ -177,6 +178,13 @@ class GenerateXLSFormSerializer(serializers.Serializer):
         required=False,
         write_only=True,
         allow_null=True,
+    )
+    country = serializers.PrimaryKeyRelatedField(
+        queryset=Country.objects.filter(is_active=True),
+        required=False,
+        write_only=True,
+        allow_null=True,
+        help_text="Country the survey is built for; omit or null for Global.",
     )
 
 

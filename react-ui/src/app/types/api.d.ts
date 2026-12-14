@@ -825,6 +825,55 @@ export interface SurveyCategory {
  * @export
  * @interface SurveyMode
  */
+/**
+ * A WFP country (office) a survey can be built for.
+ * @export
+ * @interface Country
+ */
+export interface Country {
+  id: number;
+  name: string;
+  /** ISO 3166-1 alpha-3 code, upper case. */
+  iso3: string;
+  iso2?: string;
+  /** WFP regional bureau code, e.g. RBB. Empty when unknown. */
+  regional_bureau?: string;
+}
+
+/**
+ * How one external CSV is exported for the selected country.
+ * - not_country_specific: the whole file (the file has no country column)
+ * - global: the whole file (no country selected)
+ * - country_rows: only the country's rows
+ * - override: a file uploaded for that country
+ * - missing: header row only; the country has no rows
+ */
+export type ExternalFileStatus =
+  | "not_country_specific"
+  | "global"
+  | "country_rows"
+  | "override"
+  | "missing";
+
+export interface ExternalFileReportEntry {
+  filename: string;
+  kind: "choices" | "pulldata";
+  kinds: Array<"choices" | "pulldata">;
+  /** Name of the choice list or pull data file in the CMS. */
+  source: string;
+  status: ExternalFileStatus;
+  rows: number | null;
+  country: string | null;
+  /** For a country override: columns of the main file it lacks. */
+  missing_columns?: string[];
+}
+
+export interface ExternalFilesReport {
+  country: Country | null;
+  files: ExternalFileReportEntry[];
+  warnings: ValidationIssue[];
+}
+
 export interface SurveyMode {
   /**
    *
@@ -912,6 +961,12 @@ export interface Surveys {
    * @memberof Surveys
    */
   modes: Array<SurveyMode>;
+  /**
+   * Countries of the selected organizations.
+   * @type {Array<Country>}
+   * @memberof Surveys
+   */
+  countries?: Array<Country>;
 }
 /**
  *
@@ -1278,6 +1333,12 @@ export interface SavedSurvey {
    * @memberof SavedSurvey
    */
   survey_mode: SurveyMode;
+  /**
+   * Country the survey is built for; null for Global.
+   * @type {Country | null}
+   * @memberof SavedSurvey
+   */
+  country?: Country | null;
   /**
    *
    * @type {Array<number>}

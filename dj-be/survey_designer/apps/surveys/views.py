@@ -18,6 +18,8 @@ from core.organization_scope import (
     filter_for_selected_organizations,
     get_selected_organization_ids,
 )
+from countries.serializers import CountryListSerializer
+from countries.views import scoped_countries
 from django.db.models import Prefetch
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework.permissions import IsAuthenticated
@@ -45,7 +47,7 @@ class SurveysAPIView(APIView):
         organizations = get_selected_organization_ids(request)
 
         if not organizations:
-            return Response({"categories": [], "modes": []})
+            return Response({"categories": [], "modes": [], "countries": []})
 
         scoped_attributes = filter_for_selected_organizations(
             SurveyAttribute.objects.all(), organizations
@@ -72,9 +74,14 @@ class SurveysAPIView(APIView):
             many=True,
         ).data
 
+        countries = CountryListSerializer(
+            scoped_countries(organizations), many=True
+        ).data
+
         surveys = {
             "categories": categories,
             "modes": modes,
+            "countries": countries,
         }
 
         return Response(surveys)

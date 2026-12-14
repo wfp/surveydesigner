@@ -33,6 +33,14 @@ class SavedSurvey(TimestampMixin):
         null=True,
         blank=True,
     )
+    # None means a Global survey: country-specific files are exported whole.
+    country = models.ForeignKey(
+        "countries.Country",
+        related_name="saved_surveys",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+    )
     indicators = models.ManyToManyField(
         "modules.Indicator", related_name="saved_surveys", blank=True
     )
@@ -92,6 +100,19 @@ class SavedSurvey(TimestampMixin):
                 "Survey mode must belong to at least one selected organization."
             )
 
+    def clean_country(self):
+        if (
+            self.country
+            and self.pk
+            and self.organizations.exists()
+            and not self.country.organizations.filter(
+                pk__in=self.organizations.values_list("pk", flat=True)
+            ).exists()
+        ):
+            raise ValidationError(
+                "Country must belong to at least one selected organization."
+            )
+
     def clean_attributes(self):
         for attribute in self.attributes.all():
             if attribute not in self.survey_type.attributes.all():
@@ -113,6 +134,7 @@ class SavedSurvey(TimestampMixin):
         self.clean_survey_category()
         self.clean_survey_type()
         self.clean_survey_mode()
+        self.clean_country()
         self.clean_attributes()
 
     def __str__(self):

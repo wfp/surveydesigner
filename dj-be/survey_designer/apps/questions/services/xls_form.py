@@ -29,6 +29,7 @@ from questions.models import (
     SubQuestion,
     SubQuestionTranslation,
 )
+
 from survey_designer import ___version___ as SURVEY_DESIGNER_VERSION
 
 from .expression_validation import QUESTION_EXPRESSION_FIELDS
@@ -65,6 +66,7 @@ class XLSForm:
         "sd_metadata_exported_at",
         "sd_metadata_generator_version",
         "sd_metadata_survey_type",
+        "sd_metadata_country",
     )
     ENGLISH_LANGUAGES = {
         "en": "English",
@@ -86,10 +88,13 @@ class XLSForm:
         indicators=None,
         protected=False,
         survey_type_name=None,
+        country=None,
     ):
         self.name = name
         self.protected = protected
         self.survey_type_name = survey_type_name
+        # The country the survey is built for; None builds a Global survey.
+        self.country = country
         self.form_version = self.get_form_version()
         self.id_name = (
             f"surveydesigner{self.form_version}_{secrets.token_urlsafe(nbytes=8)}"
@@ -324,6 +329,10 @@ class XLSForm:
                 self.get_generator_version(),
             ),
             (self.SURVEY_DESIGNER_METADATA_FIELD_NAMES[4], self.survey_type_name),
+            (
+                self.SURVEY_DESIGNER_METADATA_FIELD_NAMES[5],
+                self.country.iso3 if self.country else None,
+            ),
         )
 
     def get_existing_survey_names(self):
@@ -410,6 +419,12 @@ class XLSForm:
                 question_type=str(question.type),
                 parameters=str(getattr(question, "parameters", "") or ""),
                 choice_filter=str(getattr(question, "choice_filter", "") or ""),
+                country=self.country,
+                country_owner=(
+                    choices_file
+                    if getattr(choices_file, "is_country_specific", False)
+                    else None
+                ),
             )
         )
         if file_name and file_name not in self.external_files:
@@ -429,6 +444,7 @@ class XLSForm:
                     for field_name in QUESTION_EXPRESSION_FIELDS
                 },
                 attached_files=attached_files,
+                country=self.country,
             )
         )
 

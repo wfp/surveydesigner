@@ -171,7 +171,7 @@ def test_survey_api_orgless_user_empty_scope_returns_no_survey_data(
     response = api_client_authenticated.get("/api/surveys/")
 
     assert response.status_code == status.HTTP_200_OK
-    assert response.data == {"categories": [], "modes": []}
+    assert response.data == {"categories": [], "modes": [], "countries": []}
 
 
 def test_survey_api_rejects_malformed_organization_header(

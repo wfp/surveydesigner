@@ -37,9 +37,13 @@ class AdminPermissions:
             "SubQuestionConstraintMessageTranslation": default_actions,
             "RepeatSection": default_actions,
             "PulldataFile": default_actions,
+            "CountryFileOverride": default_actions,
         },
         "change_requests": {
             "ChangeRequest": default_actions,
+        },
+        "countries": {
+            "Country": ("view",),
         },
         "surveys": {
             "SurveyCategory": default_actions,
@@ -121,9 +125,13 @@ class ReadOnlyPermissions:
             "SubQuestionConstraintMessageTranslation": default_actions,
             "RepeatSection": default_actions,
             "PulldataFile": default_actions,
+            "CountryFileOverride": default_actions,
         },
         "change_requests": {
             "ChangeRequest": default_actions,
+        },
+        "countries": {
+            "Country": ("view",),
         },
         "surveys": {
             "SurveyCategory": default_actions,

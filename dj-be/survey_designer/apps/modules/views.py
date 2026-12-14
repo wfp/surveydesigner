@@ -15,6 +15,8 @@ from core.organization_scope import (
     get_selected_organization_ids,
     validate_scoped_ids,
 )
+from countries.models import Country
+from countries.serializers import CountryListSerializer
 from django.contrib.postgres.aggregates import ArrayAgg
 from django.core.files.base import ContentFile
 from django.db.models import BooleanField, Count, OuterRef, Prefetch, Q, Subquery, Value
@@ -124,8 +126,12 @@ def _validation_issues_from_detail(detail, field=None):
     ]
 
 
-def prepare_validated_artifact(get_serializer, request):
-    """Build and validate one exact artifact before an action has side effects."""
+def prepare_artifact(get_serializer, request):
+    """Validate the request and build its exact artifact (no pyxform pass).
+
+    Returns ``(data, xlsx_form, artifact, failure, http_status)``; ``failure`` is
+    a failed ValidationResult when the artifact could not be built.
+    """
 
     try:
         serializer = get_serializer(data=request.data)
@@ -137,7 +143,7 @@ def prepare_validated_artifact(get_serializer, request):
             valid=False,
             errors=tuple(_validation_issues_from_detail(exc.detail)),
         )
-        return None, None, result, status.HTTP_400_BAD_REQUEST
+        return None, None, None, result, status.HTTP_400_BAD_REQUEST
 
     try:
         xlsx_form = get_xlsx_from_data(data, as_wb=True)
@@ -145,6 +151,7 @@ def prepare_validated_artifact(get_serializer, request):
     except ArtifactInputError as exc:
         return (
             data,
+            None,
             None,
             failed_validation_result(exc.issue),
             status.HTTP_400_BAD_REQUEST,
@@ -159,6 +166,7 @@ def prepare_validated_artifact(get_serializer, request):
         return (
             data,
             None,
+            None,
             failed_validation_result(issue),
             status.HTTP_503_SERVICE_UNAVAILABLE,
         )
@@ -172,9 +180,21 @@ def prepare_validated_artifact(get_serializer, request):
         return (
             data,
             None,
+            None,
             failed_validation_result(issue),
             status.HTTP_503_SERVICE_UNAVAILABLE,
         )
+    return data, xlsx_form, artifact, None, status.HTTP_200_OK
+
+
+def prepare_validated_artifact(get_serializer, request):
+    """Build and validate one exact artifact before an action has side effects."""
+
+    data, xlsx_form, artifact, failure, http_status = prepare_artifact(
+        get_serializer, request
+    )
+    if failure is not None:
+        return data, xlsx_form, failure, http_status
 
     try:
         result = validate_generated_artifact(artifact, converter_cls=XMLConversion)
@@ -275,6 +295,13 @@ def validate_generation_scope(request, data):
         organization_ids,
         field_name="survey_type",
     )
+    country = data.get("country")
+    validate_scoped_ids(
+        Country.objects.all(),
+        [country.pk] if country else [],
+        organization_ids,
+        field_name="country",
+    )
 
 
 def get_xlsx_from_data(data, as_wb=False):
@@ -296,6 +323,7 @@ def get_xlsx_from_data(data, as_wb=False):
         indicators=indicators,
         protected=protected,
         survey_type_name=survey_type.name if survey_type else None,
+        country=data.get("country"),
     )
     return xls_form.generate() if not as_wb else xls_form
 
@@ -671,6 +699,33 @@ class GenerateXLSForm(GenericAPIView):
         )
         response["Content-Disposition"] = "attachment; filename=survey.xlsx"
         return _add_validation_headers(response, validation)
+
+
+class ExternalFilesView(GenericAPIView):
+    """Describe the external files a survey would be exported with.
+
+    Takes the same payload as /generate/. For each external CSV it reports
+    whether the survey gets the whole file, its country's rows, a country
+    override, or (``missing``) only the header row, plus composition warnings.
+    """
+
+    serializer_class = GenerateXLSFormSerializer
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, *args, **kwargs):
+        data, _, artifact, failure, http_status = prepare_artifact(
+            self.get_serializer, request
+        )
+        if failure is not None:
+            return _validation_response(failure, http_status)
+        country = data.get("country")
+        return Response(
+            {
+                "country": CountryListSerializer(country).data if country else None,
+                "files": [dict(entry) for entry in artifact.external_file_report],
+                "warnings": [warning.as_dict() for warning in artifact.warnings],
+            }
+        )
 
 
 class ValidateXLSForm(GenericAPIView):

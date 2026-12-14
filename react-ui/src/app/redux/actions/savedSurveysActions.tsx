@@ -66,6 +66,7 @@ const getDataForSave = (timestamp: string, surveyForm: SurveyFormState) => ({
   survey_type: surveyForm.type ? surveyForm.type.id : null,
   survey_category: surveyForm.category ? surveyForm.category.id : null,
   survey_mode: surveyForm.mode ? surveyForm.mode.id : null,
+  country: surveyForm.country ? surveyForm.country.id : null,
   indicators: surveyForm.indicators,
   modules_order: surveyForm.modules_order,
   submodules: surveyForm.submodules,

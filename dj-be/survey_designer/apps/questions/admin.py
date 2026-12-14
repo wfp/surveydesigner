@@ -72,6 +72,7 @@ from questions.models import (
     ChoiceGroup,
     ChoiceGroupFile,
     ChoiceTranslation,
+    CountryFileOverride,
     NestedSuffix,
     PulldataFile,
     RecallPeriod,
@@ -361,8 +362,210 @@ class ChoiceGroupAdmin(
         return super().formfield_for_foreignkey(db_field, request, **kwargs)
 
 
+class CountryFileOverrideFormSet(BaseInlineFormSet):
+    """Keeps existing overrides in step with a replacement parent file."""
+
+    def clean(self):
+        super().clean()
+        parent = self.instance
+        file_field = parent.get_file_field() if parent is not None else None
+        # Only a new parent upload can add columns the overrides lack; new
+        # override uploads are checked against it by CountryFileOverride.clean.
+        if (
+            parent is None
+            or not parent.pk
+            or not file_field
+            or getattr(file_field, "_committed", True)
+        ):
+            return
+
+        from questions.services.country_files import (
+            CountryFileError,
+            override_problem,
+            parent_headers,
+        )
+
+        try:
+            expected = parent_headers(parent)
+        except CountryFileError:
+            return  # The parent form reports problems with its own file.
+        problems = []
+        for form in self.initial_forms:
+            cleaned = getattr(form, "cleaned_data", None) or {}
+            if cleaned.get("DELETE") or "file" in form.changed_data:
+                continue
+            problem = override_problem(form.instance, expected)
+            if problem:
+                problems.append(f"{form.instance.country}: {problem}")
+        if problems:
+            raise ValidationError(
+                "The new file has columns these country files lack. Upload a "
+                "new version of each, or delete it, in the same save: "
+                + "; ".join(problems)
+            )
+
+
+class CountryFileOverrideInline(admin.TabularInline):
+    """Per-country files replacing that country's rows of the parent file."""
+
+    model = CountryFileOverride
+    formset = CountryFileOverrideFormSet
+    extra = 0
+    fields = ("country", "file", "row_count", "notes", "date_updated")
+    readonly_fields = ("row_count", "date_updated")
+    autocomplete_fields = ("country",)
+    verbose_name = "Country override"
+    verbose_name_plural = (
+        "Country overrides (replace a country's rows; exported under the same filename)"
+    )
+
+    def _parent_admin(self):
+        return self.admin_site._registry[self.parent_model]
+
+    # Overrides are part of the parent file: whoever may change it manages them.
+    def has_view_permission(self, request, obj=None):
+        return self._parent_admin().has_view_permission(request, obj)
+
+    def has_add_permission(self, request, obj=None):
+        return self._parent_admin().has_change_permission(request, obj)
+
+    def has_change_permission(self, request, obj=None):
+        return self._parent_admin().has_change_permission(request, obj)
+
+    def has_delete_permission(self, request, obj=None):
+        return self._parent_admin().has_change_permission(request, obj)
+
+
+class ChoiceGroupFileOverrideInline(CountryFileOverrideInline):
+    fk_name = "choice_group_file"
+
+
+class PulldataFileOverrideInline(CountryFileOverrideInline):
+    fk_name = "pulldata_file"
+
+
+_COVERAGE_STATUS_LABELS = {
+    "missing": ("Missing", "#8a4b00", "#fff1e0"),
+    "override": ("Override", "#0b5a8c", "#e3eff8"),
+    "country_rows": ("From file", "#33424a", "#eef2f4"),
+    "outdated": ("Override – out of date", "#ba2121", "#fde8e8"),
+}
+
+
+def render_country_coverage(obj):
+    """Rows per active country for a country-specific file (change form)."""
+
+    if obj is None or not obj.pk:
+        return "Save the file first to see which countries it covers."
+    if not obj.is_country_specific:
+        return "Not country-specific: every survey gets the whole file."
+
+    from questions.services.country_files import build_coverage
+
+    coverage = build_coverage(obj)
+    if coverage.error:
+        return format_html(
+            '<span style="color:#ba2121">Cannot read the file: {}</span>',
+            coverage.error,
+        )
+    if not coverage.total:
+        return format_html(
+            'No active countries yet. <a href="{}">Add or import countries</a>.',
+            reverse("admin:countries_country_changelist"),
+        )
+    summary = format_html(
+        "<p><strong>{} of {} active countries covered</strong> · {} from the file"
+        " · {} override(s) · <strong>{} missing</strong></p>",
+        coverage.covered,
+        coverage.total,
+        coverage.from_file,
+        coverage.overrides,
+        coverage.missing,
+    )
+    if coverage.outdated:
+        summary = format_html(
+            '{}<p style="color:#ba2121">{} override(s) lack columns this file has. '
+            "Surveys for those countries are warned; upload new versions below."
+            "</p>",
+            summary,
+            coverage.outdated,
+        )
+    unmatched = ""
+    if coverage.unmatched_codes:
+        shown = ", ".join(coverage.unmatched_codes[:30])
+        if len(coverage.unmatched_codes) > 30:
+            shown += f" … (+{len(coverage.unmatched_codes) - 30})"
+        unmatched = format_html(
+            "<p>{} code(s) in the file match no country and only go to Global "
+            "surveys: {}</p>",
+            len(coverage.unmatched_codes),
+            shown,
+        )
+    rows = format_html_join(
+        "",
+        '<tr><td>{}</td><td>{}</td><td>{}</td><td style="text-align:right">{}</td>'
+        '<td><span style="color:{};background:{};padding:2px 8px;'
+        'border-radius:10px;white-space:nowrap">{}</span>'
+        '<div style="color:#ba2121">{}</div></td></tr>',
+        (
+            (
+                row.country.name,
+                row.country.iso3,
+                row.country.regional_bureau or "-",
+                row.rows if row.rows is not None else "-",
+                *_COVERAGE_STATUS_LABELS["outdated" if row.problem else row.status][1:],
+                _COVERAGE_STATUS_LABELS["outdated" if row.problem else row.status][0],
+                row.problem,
+            )
+            for row in coverage.rows
+        ),
+    )
+    table = format_html(
+        '<div style="max-height:420px;overflow:auto;margin-top:8px">'
+        '<table style="width:100%"><thead><tr><th>Country</th><th>ISO3</th>'
+        '<th>Bureau</th><th style="text-align:right">Rows</th><th>Source</th>'
+        "</tr></thead><tbody>{}</tbody></table></div>",
+        rows,
+    )
+    return format_html("{}{}{}", summary, unmatched, table)
+
+
+class CountrySpecificFileAdminMixin:
+    """Coverage display and user tracking for country override inlines."""
+
+    @admin.display(description="Country coverage")
+    def country_coverage(self, obj):
+        return render_country_coverage(obj)
+
+    def get_inline_instances(self, request, obj=None):
+        # Overrides only make sense once a saved file is country-specific.
+        inlines = super().get_inline_instances(request, obj)
+        if obj is None or not obj.is_country_specific:
+            inlines = [
+                inline
+                for inline in inlines
+                if not isinstance(inline, CountryFileOverrideInline)
+            ]
+        return inlines
+
+    def save_formset(self, request, form, formset, change):
+        if formset.model is CountryFileOverride:
+            instances = formset.save(commit=False)
+            for instance in instances:
+                if not instance.created_by_id:
+                    instance.created_by = request.user
+                instance.updated_by = request.user
+                instance.save()
+            for deleted in formset.deleted_objects:
+                deleted.delete()
+            formset.save_m2m()
+            return
+        super().save_formset(request, form, formset, change)
+
+
 @admin.register(ChoiceGroupFile)
 class ChoiceGroupFileAdmin(
+    CountrySpecificFileAdminMixin,
     CollationSafeSearchAdminMixin,
     ObjectPermissionMixin,
     AdminUserTrackingMixin,
@@ -370,18 +573,39 @@ class ChoiceGroupFileAdmin(
     admin.ModelAdmin,
 ):
     form = ChoiceGroupFileAdminModelForm
-    exclude = ("created_by", "updated_by")
+    inlines = (ChoiceGroupFileOverrideInline,)
+    readonly_fields = ("country_coverage",)
+    fieldsets = (
+        (
+            None,
+            {
+                "fields": (
+                    "is_active",
+                    "name",
+                    "description",
+                    "csv_file",
+                    "description_markdown",
+                    "notes",
+                )
+            },
+        ),
+        (
+            "Country-specific data",
+            {"fields": ("is_country_specific", "country_column", "country_coverage")},
+        ),
+    )
     list_display = (
         "name",
         "description",
         "csv_file",
+        "is_country_specific",
         "notes",
         "question_list_button",
         "modified_by",
         "modified_on",
     )
     search_fields = ("name",)
-    list_filter = ("date_updated",)
+    list_filter = ("is_country_specific", "date_updated")
 
     def get_queryset(self, request):
         queryset = super().get_queryset(request)
@@ -431,6 +655,7 @@ class ChoiceGroupFileAdmin(
 
 @admin.register(PulldataFile)
 class PulldataFileAdmin(
+    CountrySpecificFileAdminMixin,
     ObjectPermissionMixin,
     AdminUserTrackingMixin,
     FormFieldOverridesMixin,
@@ -438,15 +663,25 @@ class PulldataFileAdmin(
 ):
     form = PulldataFileAdminForm
     change_form_template = "admin/questions/pulldatafile/change_form.html"
+    inlines = (PulldataFileOverrideInline,)
     list_display = (
         "filename",
         "columns",
         "description",
+        "is_country_specific",
         "id",
         "modified_by",
         "modified_on",
     )
-    readonly_fields = ("columns",)
+    readonly_fields = ("columns", "country_coverage")
+    fieldsets = (
+        (None, {"fields": ("file", "description", "columns")}),
+        (
+            "Country-specific data",
+            {"fields": ("is_country_specific", "country_column", "country_coverage")},
+        ),
+    )
+    list_filter = ("is_country_specific",)
     search_fields = ("file", "description")
 
     duplicate_token_salt = "questions.pulldatafile.duplicate"
@@ -664,6 +899,12 @@ class RootQuestionAdmin(
     def get_model_perms(self, request):
         """Hide model from Admin index"""
         return {}
+
+    def lookup_allowed(self, lookup, value, request=None):
+        # The submodule admin links its question count to this filtered list.
+        if lookup == "submodule__pk":
+            return True
+        return super().lookup_allowed(lookup, value, request)
 
     def get_queryset(self, request):
         queryset = super().get_queryset(request)
@@ -1115,6 +1356,11 @@ class BaseQuestionAdmin(
     @admin.display(description="Constraint")
     def constraint_display(self, obj):
         return obj.constraint
+
+    def lookup_allowed(self, lookup, value, request=None):
+        if lookup == QuestionIndicatorFilter.parameter_name:
+            return True
+        return super().lookup_allowed(lookup, value, request)
 
     @admin.display(description="Organizations")
     def organizations_display(self, obj):

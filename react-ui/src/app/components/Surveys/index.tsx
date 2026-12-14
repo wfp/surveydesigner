@@ -32,14 +32,22 @@ import {
   surveyFormActions,
   SurveyFormState,
 } from "../../redux/reducers/surveyFormReducer";
-import { fetchSurveys } from "../../redux/actions/surveysActions";
+import {
+  fetchSurveys,
+  organizationScopeKey,
+} from "../../redux/actions/surveysActions";
 import { modulesActions } from "../../redux/reducers/modulesReducer";
 import { fetchOrganizations } from "../../redux/actions/organizationsActions";
 import { indicatorAreasActions } from "../../redux/reducers/indicatorAreasReducer";
 import { indicatorsActions } from "../../redux/reducers/indicatorsReducer";
 import { renderTooltipMarkdown } from "../../utils";
 import { SurveysHandle, SurveysProps } from "./Surveys.interface";
-import { Organization, SavedSurvey, SurveyCategory } from "../../types/api";
+import {
+  Country,
+  Organization,
+  SavedSurvey,
+  SurveyCategory,
+} from "../../types/api";
 import {
   clearModuleDependentSurveyData,
   haveModuleCriteriaChanged,
@@ -121,6 +129,42 @@ function formatCategoryOptionLabel(category: SurveyCategory) {
   return <CategoryOptionLabel category={category} />;
 }
 
+interface CountryOptionGroup {
+  label: string;
+  options: Country[];
+}
+
+// Group countries by WFP regional bureau; countries without one go last.
+export function groupCountriesByBureau(
+  countries: Country[],
+  otherLabel: string,
+): CountryOptionGroup[] {
+  const groups = new Map<string, Country[]>();
+  countries.forEach((country) => {
+    const bureau = country.regional_bureau || "";
+    groups.set(bureau, [...(groups.get(bureau) || []), country]);
+  });
+  return Array.from(groups.entries())
+    .sort(([a], [b]) => {
+      if (!a) return 1;
+      if (!b) return -1;
+      return a.localeCompare(b);
+    })
+    .map(([bureau, options]) => ({
+      label: bureau || otherLabel,
+      options: [...options].sort((a, b) => a.name.localeCompare(b.name)),
+    }));
+}
+
+function formatCountryOptionLabel(country: Country) {
+  return (
+    <div className="survey-country-option">
+      <span>{country.name}</span>
+      <span className="survey-country-option__code">{country.iso3}</span>
+    </div>
+  );
+}
+
 function Surveys(
   {
     next,
@@ -172,6 +216,7 @@ function Surveys(
       survey_category: category,
       survey_type: type,
       survey_mode: mode,
+      country,
       attributes,
       organizations,
       indicators,
@@ -192,6 +237,7 @@ function Surveys(
       },
       type: type && convertSavedObjectToSurveyFormObject(type, "label"),
       mode: mode && convertSavedObjectToSurveyFormObject(mode, "label"),
+      country: country || null,
       attributes: attributes && attributes.map((attribute) => attribute.id),
       organizations:
         organizations &&
@@ -234,6 +280,7 @@ function Surveys(
   });
   const watchAttributes = watch("attributes", []);
   const watchOrganizations = watch("organizations", []);
+  const watchCountry = watch("country");
   const organizationScopeChanged = useRef(false);
 
   const typeOptions = useMemo(() => {
@@ -250,6 +297,15 @@ function Surveys(
 
     return sorted.map((t) => ({ ...t, value: t.id }));
   }, [surveyTypes, selectedSurveyToEdit]);
+
+  const countryOptions = useMemo(
+    () =>
+      groupCountriesByBureau(
+        surveys.data?.countries || [],
+        t("survey.countryOtherBureau"),
+      ),
+    [surveys.data?.countries, t],
+  );
 
   const categoryOptions = useMemo<CategorySelectOption[]>(
     () =>
@@ -345,6 +401,26 @@ function Surveys(
     // organization scope is loading. Once the response arrives, replace the
     // options from the fresh union scope and clear only stale selections.
     if (!surveys.data) return;
+    // Right after an edit is opened or the organizations change, surveys.data
+    // can still hold another scope's options (the new request is in flight).
+    // Checking selections against them would clear valid ones, such as the
+    // saved survey's country, so wait for this scope's options.
+    if (
+      surveys.scope != null &&
+      surveys.scope !== organizationScopeKey(getValues("organizations") || [])
+    ) {
+      return;
+    }
+
+    const selectedCountryId = getValues("country")?.id;
+    if (
+      selectedCountryId &&
+      !(surveys.data.countries || []).some(
+        (country) => country.id === selectedCountryId,
+      )
+    ) {
+      setValue("country", null);
+    }
 
     const selectedCategoryId = getValues("category")?.id;
     if (!selectedCategoryId) return;
@@ -371,7 +447,7 @@ function Surveys(
     }
 
     recomputeSurveyAttributes(selectedSurveyType, selectedMode);
-  }, [surveys.data]);
+  }, [surveys.data, surveys.scope]);
 
   const updateOrganizationDependencies = (
     nextOrganizations: OrganizationOption[],
@@ -391,12 +467,14 @@ function Surveys(
       nextSurveyData.category = null;
       nextSurveyData.type = undefined;
       nextSurveyData.mode = undefined;
+      nextSurveyData.country = null;
       nextSurveyData.attributes = [];
       setSurveyTypes([]);
       setSurveyAttributes([]);
       setValue("category", null);
       setValue("type", undefined);
       setValue("mode", undefined);
+      setValue("country", null);
       setValue("attributes", []);
     }
 
@@ -409,8 +487,8 @@ function Surveys(
     dispatch(fetchSurveys(preserveDefinitions));
   };
 
-  // Clearing the organizations also clears category, type, mode, context and
-  // any module selections, while keeping the survey title.
+  // Clearing the organizations also clears category, type, mode, country,
+  // context and any module selections, while keeping the survey title.
   useImperativeHandle(ref, () => ({
     clearFilters: () => updateOrganizationDependencies([]),
   }));
@@ -731,6 +809,69 @@ function Surveys(
                       />
                     )}
                   />
+                </div>
+
+                <div
+                  className="wfp--form-item"
+                  style={{ marginBottom: "1rem" }}
+                >
+                  {/* eslint-disable-next-line jsx-a11y/label-has-associated-control */}
+                  <label htmlFor="id_country_select" className="wfp--label">
+                    <div className="d-flex align-items-center">
+                      <span style={{ marginRight: "0.5rem" }}>
+                        {t("survey.country")}
+                      </span>
+                      <Tooltip
+                        createRefWrapper
+                        content={
+                          frontendContent?.some(
+                            (content) => content.key === "surveyCountryToolTip",
+                          )
+                            ? renderTooltipMarkdown(
+                                frontendContent,
+                                "surveyCountryToolTip",
+                              )
+                            : t("survey.countryTooltip")
+                        }
+                        dark
+                        placement="top"
+                        trigger="hover"
+                      >
+                        <FontAwesomeIcon
+                          className="wfp--btn__icon info-icon"
+                          icon={faCircleQuestion}
+                        />
+                      </Tooltip>
+                    </div>
+                  </label>
+                  <Controller
+                    name="country"
+                    control={control}
+                    render={({ field: { onChange, value } }) => (
+                      <Select<Country, false, CountryOptionGroup>
+                        className="wfp--react-select-container"
+                        classNamePrefix="wfp--react-select"
+                        id="id_country_select"
+                        inputId="id_country_select_input"
+                        isClearable
+                        placeholder={t("survey.globalCountryPlaceholder")}
+                        noOptionsMessage={() => t("survey.noCountries")}
+                        value={value || null}
+                        options={countryOptions}
+                        getOptionValue={(country) => String(country.id)}
+                        getOptionLabel={(country) =>
+                          `${country.name} ${country.iso3}`
+                        }
+                        formatOptionLabel={formatCountryOptionLabel}
+                        onChange={(country) => onChange(country || null)}
+                      />
+                    )}
+                  />
+                  <div className="survey-country-hint">
+                    {watchCountry
+                      ? t("survey.countryHint", { country: watchCountry.name })
+                      : t("survey.globalCountryHint")}
+                  </div>
                 </div>
               </>
             )}

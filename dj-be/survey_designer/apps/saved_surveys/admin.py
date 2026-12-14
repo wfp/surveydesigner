@@ -13,5 +13,6 @@ class SavedSurveyAdmin(ObjectPermissionMixin, admin.ModelAdmin):
         "survey_type",
         "survey_category",
         "survey_mode",
+        "country",
         "uuid",
     )

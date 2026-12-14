@@ -161,6 +161,10 @@ class ExternalChoiceFileSource:
     question_type: str = ""
     parameters: str = ""
     choice_filter: str = ""
+    # The survey's country (None for a Global survey) and the ChoiceGroupFile
+    # whose rows are limited to it (None when not managed per country).
+    country: Any = None
+    country_owner: Any = None
 
 
 @dataclass(frozen=True)
@@ -171,6 +175,7 @@ class PulldataFileSource:
     values: Mapping[str, str]
     attached_files: tuple[Any, ...] = ()
     field: str = "pulldata_files"
+    country: Any = None
 
 
 def compute_artifact_hash(
@@ -203,8 +208,18 @@ class GeneratedSurveyArtifact:
     xml: str | None = None
     row_source_map: Mapping[Any, Any] | None = None
     form_name: str = "survey"
+    # Warnings found while composing the files, e.g. a country with no rows.
+    warnings: Sequence["ValidationIssue"] = ()
+    # One entry per exported external file: what it holds for the survey.
+    external_file_report: Sequence[Mapping[str, Any]] = ()
 
     def __post_init__(self) -> None:
+        object.__setattr__(self, "warnings", tuple(self.warnings))
+        object.__setattr__(
+            self,
+            "external_file_report",
+            tuple(MappingProxyType(dict(entry)) for entry in self.external_file_report),
+        )
         xlsx_bytes = bytes(self.xlsx_bytes)
         external_files = {
             str(name): bytes(content)
@@ -650,7 +665,9 @@ def _required_external_columns(source: ExternalChoiceFileSource) -> tuple[str, .
     return tuple(dict.fromkeys((value_column, label_column, *sorted(filter_columns))))
 
 
-def _validate_external_csv(source: ExternalChoiceFileSource, content: bytes) -> None:
+def _validate_external_csv(
+    source: ExternalChoiceFileSource, content: bytes, *, allow_no_rows: bool = False
+) -> None:
     filename = source.filename
     try:
         text = content.decode("utf-8-sig")
@@ -812,7 +829,7 @@ def _validate_external_csv(source: ExternalChoiceFileSource, content: bytes) -> 
                     )
                 )
 
-        if not choice_count:
+        if not choice_count and not allow_no_rows:
             raise ArtifactInputError(
                 _external_file_issue(
                     source,
@@ -838,6 +855,122 @@ def resolve_external_choice_files(
 ) -> dict[str, bytes]:
     """Resolve, validate, and freeze each selected external choice source."""
 
+    materialized, _report, _warnings = _resolve_external_choice_files(sources)
+    return materialized
+
+
+class _NamedFile:
+    """Read a country override under the filename its parent is exported as."""
+
+    def __init__(self, file_obj: Any, name: str):
+        self._file_obj = file_obj
+        self.name = name
+
+    def open(self, mode: str = "rb"):
+        return self._file_obj.open(mode)
+
+
+def _country_label(country: Any) -> str:
+    return f"{country.name} ({country.iso3})" if country is not None else ""
+
+
+def _report_entry(
+    filename: str,
+    kind: str,
+    owner: Any,
+    resolution: Any,
+    country: Any,
+) -> dict[str, Any]:
+    return {
+        "filename": filename,
+        "kind": kind,
+        "source": str(
+            getattr(owner, "name", "") or getattr(owner, "filename", "") or ""
+        ),
+        "status": resolution.status,
+        "rows": resolution.rows,
+        "country": getattr(country, "iso3", None),
+        "missing_columns": list(getattr(resolution, "missing_columns", ()) or ()),
+    }
+
+
+def _country_missing_issue(
+    filename: str, country: Any, *, owner: Mapping[str, Any] | None, field: str
+) -> "ValidationIssue":
+    return _issue(
+        "EXTERNAL_FILE_COUNTRY_MISSING",
+        "composition",
+        f"External file '{filename}' has no rows for {_country_label(country)}. "
+        "It is exported with its header row only: upload your own "
+        f"'{filename}' in the data collection tool, or ask an admin to add "
+        "this country's data.",
+        severity="warning",
+        owner=owner,
+        field=field,
+        sheet=filename,
+    )
+
+
+def _country_resolution_warnings(
+    filename: str,
+    country: Any,
+    resolution: Any,
+    *,
+    owner: Mapping[str, Any] | None,
+    field: str,
+) -> list["ValidationIssue"]:
+    from .country_files import STATUS_MISSING
+
+    if resolution.status == STATUS_MISSING:
+        return [_country_missing_issue(filename, country, owner=owner, field=field)]
+    if resolution.missing_columns:
+        return [
+            _issue(
+                "EXTERNAL_FILE_COUNTRY_OVERRIDE_OUTDATED",
+                "composition",
+                f"The {_country_label(country)} version of '{filename}' lacks "
+                f"columns the main file has: {', '.join(resolution.missing_columns)}. "
+                "Ask an admin to upload a new version for this country.",
+                severity="warning",
+                owner=owner,
+                field=field,
+                sheet=filename,
+            )
+        ]
+    return []
+
+
+def _resolve_choice_country_content(source: ExternalChoiceFileSource):
+    from .country_files import CountryFileError, resolve_country_content
+
+    owner = source.country_owner
+    try:
+        return resolve_country_content(
+            owner,
+            source.country,
+            lambda: _read_external_file(source),
+            lambda override: _read_external_file(
+                replace(source, file_obj=_NamedFile(override.file, source.filename))
+            ),
+        )
+    except CountryFileError as exc:
+        raise ArtifactInputError(
+            _external_file_issue(
+                source,
+                "EXTERNAL_FILE_COUNTRY_FILTER_FAILED",
+                f"External choice file '{source.filename}' could not be limited "
+                f"to {_country_label(source.country)}: {exc}",
+            )
+        ) from exc
+
+
+def _resolve_external_choice_files(
+    sources: Sequence[ExternalChoiceFileSource] | None,
+) -> tuple[dict[str, bytes], list[dict[str, Any]], list["ValidationIssue"]]:
+    from .country_files import STATUS_MISSING
+
+    report: list[dict[str, Any]] = []
+    warnings: list[ValidationIssue] = []
     sources_by_filename: dict[str, list[ExternalChoiceFileSource]] = defaultdict(list)
     filenames_by_casefold: dict[str, set[str]] = defaultdict(set)
     for source in sources or ():
@@ -874,11 +1007,39 @@ def resolve_external_choice_files(
                 )
             )
 
-        content = _read_external_file(matching_sources[0])
+        resolution = _resolve_choice_country_content(matching_sources[0])
+        content = resolution.content
+        missing = resolution.status == STATUS_MISSING
         for source in matching_sources:
-            _validate_external_csv(source, content)
+            _validate_external_csv(source, content, allow_no_rows=missing)
         materialized[filename] = content
-    return materialized
+        first = matching_sources[0]
+        report.append(
+            _report_entry(
+                filename,
+                "choices",
+                first.country_owner or _ChoiceOwner(first),
+                resolution,
+                first.country,
+            )
+        )
+        warnings.extend(
+            _country_resolution_warnings(
+                filename,
+                first.country,
+                resolution,
+                owner=first.owner,
+                field=first.field,
+            )
+        )
+    return materialized, report, warnings
+
+
+class _ChoiceOwner:
+    """The report name of a choice file that is not managed per country."""
+
+    def __init__(self, source: ExternalChoiceFileSource):
+        self.name = (source.file_owner or {}).get("name") or source.filename
 
 
 def _pulldata_file_owner(source: PulldataFileSource) -> str:
@@ -1104,10 +1265,56 @@ class _PulldataMaterializedFile:
         self.columns = list(columns)
 
 
+def _resolve_pulldata_country_content(
+    source: PulldataFileSource, file_obj: Any, filename: str
+) -> tuple[Any, list[str]]:
+    """Read one pulldata asset as the survey's country gets it."""
+
+    from .country_files import CountryFileError, resolve_country_content
+
+    owner = file_obj if getattr(file_obj, "is_country_specific", False) else None
+    columns: dict[str, list[str]] = {}
+
+    def read_base() -> bytes:
+        content, columns["value"] = _read_pulldata_file(
+            source, getattr(file_obj, "file", file_obj), filename
+        )
+        return content
+
+    def read_override(override: Any) -> bytes:
+        content, columns["value"] = _read_pulldata_file(
+            source, _NamedFile(override.file, filename), filename
+        )
+        return content
+
+    try:
+        resolution = resolve_country_content(
+            owner, source.country, read_base, read_override
+        )
+    except CountryFileError as exc:
+        raise ArtifactInputError(
+            _pulldata_file_issue(
+                source,
+                "PULLDATA_FILE_COUNTRY_FILTER_FAILED",
+                f"Pull data file '{filename}' could not be limited to "
+                f"{_country_label(source.country)}: {exc}",
+                filename=filename,
+            )
+        ) from exc
+    return resolution, columns.get("value", [])
+
+
 def _resolve_pulldata_files_with_sources(
     sources: Sequence[PulldataFileSource] | None,
+    *,
+    report: list[dict[str, Any]] | None = None,
+    warnings: list["ValidationIssue"] | None = None,
 ) -> tuple[dict[str, bytes], dict[str, list[PulldataFileSource]]]:
-    """Validate emitted pulldata attachments and freeze their exact bytes."""
+    """Validate emitted pulldata attachments and freeze their exact bytes.
+
+    ``report`` and ``warnings``, when given, collect one entry per asset and
+    the country warnings (see country_files).
+    """
 
     # Keep this import local: pulldata.py exposes ValidationIssue from this
     # module, so importing it at module import time would create a cycle.
@@ -1134,9 +1341,26 @@ def _resolve_pulldata_files_with_sources(
                 str(getattr(getattr(file_obj, "file", None), "name", "") or filename),
             )
             if asset_key not in headers_by_asset:
-                headers_by_asset[asset_key] = _read_pulldata_file(
-                    source, getattr(file_obj, "file", file_obj), filename
+                resolution, asset_columns = _resolve_pulldata_country_content(
+                    source, file_obj, filename
                 )
+                headers_by_asset[asset_key] = (resolution.content, asset_columns)
+                if report is not None:
+                    report.append(
+                        _report_entry(
+                            filename, "pulldata", file_obj, resolution, source.country
+                        )
+                    )
+                if warnings is not None:
+                    warnings.extend(
+                        _country_resolution_warnings(
+                            filename,
+                            source.country,
+                            resolution,
+                            owner=source.owner,
+                            field=source.field,
+                        )
+                    )
             content, columns = headers_by_asset[asset_key]
             question_files.append(_PulldataMaterializedFile(filename, columns))
 
@@ -2871,7 +3095,9 @@ def build_generated_artifact(xlsx_form: Any) -> GeneratedSurveyArtifact:
         raise ArtifactInfrastructureError(f"Unable to generate XLSX: {exc}") from exc
 
     external_sources = tuple(getattr(xlsx_form, "external_file_sources", ()))
-    choice_files = resolve_external_choice_files(external_sources)
+    choice_files, file_report, composition_warnings = _resolve_external_choice_files(
+        external_sources
+    )
     source_filenames = {source.filename for source in external_sources}
     other_files = {
         filename: file_obj
@@ -2880,7 +3106,9 @@ def build_generated_artifact(xlsx_form: Any) -> GeneratedSurveyArtifact:
     }
     other_materialized = materialize_external_files(other_files)
     pulldata_files, pulldata_sources = _resolve_pulldata_files_with_sources(
-        tuple(getattr(xlsx_form, "pulldata_file_sources", ()))
+        tuple(getattr(xlsx_form, "pulldata_file_sources", ())),
+        report=file_report,
+        warnings=composition_warnings,
     )
     choice_sources = {
         filename: [source]
@@ -2900,7 +3128,22 @@ def build_generated_artifact(xlsx_form: Any) -> GeneratedSurveyArtifact:
         external_files=external_files,
         row_source_map=getattr(xlsx_form, "row_source_map", None),
         form_name=str(xlsx_form.id_name or "survey"),
+        warnings=composition_warnings,
+        external_file_report=_merge_file_report(file_report),
     )
+
+
+def _merge_file_report(entries: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """One entry per exported filename (a file can serve choices and pulldata)."""
+
+    merged: dict[str, dict[str, Any]] = {}
+    for entry in entries:
+        existing = merged.get(entry["filename"])
+        if existing is None:
+            merged[entry["filename"]] = {**entry, "kinds": [entry["kind"]]}
+        elif entry["kind"] not in existing["kinds"]:
+            existing["kinds"].append(entry["kind"])
+    return sorted(merged.values(), key=lambda entry: entry["filename"].casefold())
 
 
 def validate_generated_artifact(
@@ -2924,6 +3167,7 @@ def validate_generated_artifact(
             valid=False,
             artifact_hash=artifact.artifact_hash,
             errors=composition_errors,
+            warnings=artifact.warnings,
             artifact=artifact,
         )
 
@@ -2941,7 +3185,10 @@ def validate_generated_artifact(
         ) from exc
 
     errors = _normalise_messages(conversion.errors, warning=False)
-    warnings = _normalise_messages(conversion.warnings, warning=True)
+    warnings = [
+        *artifact.warnings,
+        *_normalise_messages(conversion.warnings, warning=True),
+    ]
     if not errors:
         errors.extend(validate_xml_compatibility(xml, artifact.external_files))
 

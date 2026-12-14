@@ -143,6 +143,9 @@ export const getSurveyTags = (selectedSavedSurvey: SavedSurvey | undefined) => {
     if (selectedSavedSurvey.survey_mode) {
       tags.push(selectedSavedSurvey.survey_mode.label);
     }
+    if (selectedSavedSurvey.country) {
+      tags.push(selectedSavedSurvey.country.name);
+    }
     selectedSavedSurvey.attributes.forEach((att) => {
       tags.push(att.label);
     });

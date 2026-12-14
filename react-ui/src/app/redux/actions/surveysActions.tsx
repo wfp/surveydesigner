@@ -3,8 +3,12 @@ import { API } from "../../utils";
 import { surveysActions } from "../reducers/surveysReducer";
 import { createAppAsyncThunk } from "../store";
 
-function organizationScopeKey(organizations: { id: number }[]) {
-  return organizations.map(({ id }) => id).join(",");
+/** The organizations a request is scoped to, as a comparable key. */
+export function organizationScopeKey(organizations: { id: number }[]) {
+  return organizations
+    .map(({ id }) => id)
+    .sort((a, b) => a - b)
+    .join(",");
 }
 
 export const fetchSurveys = createAppAsyncThunk<void, boolean | undefined>(
@@ -25,7 +29,9 @@ export const fetchSurveys = createAppAsyncThunk<void, boolean | undefined>(
         ) {
           return;
         }
-        dispatch(surveysActions.setSurveys(res.data));
+        dispatch(
+          surveysActions.setSurveys(res.data, requestedOrganizationScope),
+        );
       })
       .catch((err) => {
         if (

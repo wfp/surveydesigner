@@ -1,0 +1,11 @@
+{% extends "admin/change_list.html" %}
+{% load i18n admin_urls %}
+
+{% block object-tools-items %}
+  {% if can_import_countries %}
+    <li>
+      <a href="{% url opts|admin_urlname:'import' %}" class="addlink">{% translate "Import countries (CSV)" %}</a>
+    </li>
+  {% endif %}
+  {{ block.super }}
+{% endblock %}

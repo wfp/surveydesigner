@@ -45,8 +45,38 @@
         "generatingDoc": "Generating doc...",
         "preview": "Preview Survey",
         "publish": "Publish Survey",
+        "publishAnyway": "Publish anyway",
+        "noProjects": "There are no projects on {{name}} you can publish to. Create one there, then choose the site again.",
         "site": "Site",
         "projects": "Projects",
+        "externalFiles": {
+            "title": "External files",
+            "builtFor": "Built for: {{target}}",
+            "loading": "Checking external files...",
+            "loadError": "The external files could not be checked.",
+            "retry": "Try again",
+            "publishNeedsCheck": "You can publish once the external files below have been checked.",
+            "outdated": "Out of date: lacks {{columns}}",
+            "file": "File",
+            "usedBy": "Used by",
+            "content": "Content",
+            "kind": {
+                "choices": "Choice list",
+                "pulldata": "Pull data"
+            },
+            "status": {
+                "countryRows": "{{rows}} rows for {{country}}",
+                "override": "{{country}} file, {{rows}} rows",
+                "missing": "No rows for {{country}}, header only",
+                "global": "All countries, {{rows}} rows",
+                "notCountrySpecific": "Whole file, {{rows}} rows"
+            },
+            "missingTitle_one": "{{count}} file has no rows for {{country}}",
+            "missingTitle_other": "{{count}} files have no rows for {{country}}",
+            "missingBody": "{{files}}: the survey gets only the header row, so questions using these files will have no options to choose from and pull data lookups will find nothing. Ask a CMS admin to add the country's rows or upload a country file, or upload your own version of the file in the data collection tool after publishing.",
+            "acknowledgeMissing_one": "I understand that {{count}} file has no rows for {{country}}",
+            "acknowledgeMissing_other": "I understand that {{count}} files have no rows for {{country}}"
+        },
         "notification": {
             "uploadError": "Error uploading file.",
             "getProjectError": "Error getting projects",
@@ -109,6 +139,14 @@
         "category": "Category",
         "type": "Type",
         "mode": "Mode",
+        "country": "Country",
+        "countryTooltip": "Select the country the survey is for. Country-specific choice lists and pull data files then only include that country's rows. Leave it empty for a Global survey with every country's rows.",
+        "globalCountry": "Global – all countries",
+        "globalCountryPlaceholder": "Global – all countries",
+        "globalCountryHint": "Country-specific files will include every country's rows.",
+        "countryHint": "Country-specific files will include only {{country}}'s rows.",
+        "countryOtherBureau": "Other",
+        "noCountries": "No countries for the selected organizations",
         "context": "Context"
     },
     "surveyTable": {
@@ -117,6 +155,7 @@
         "category": "Category",
         "type": "Type",
         "mode": "Mode",
+        "country": "Country",
         "context": "Context",
         "lastSavedDate": "Last Saved"
     },

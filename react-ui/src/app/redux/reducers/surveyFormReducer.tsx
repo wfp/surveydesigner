@@ -1,6 +1,7 @@
 import { createSlice, PayloadAction } from "@reduxjs/toolkit";
 import {
   ChoiceTranslation,
+  Country,
   SubQuestion,
   SurveyCategory,
   SurveyMode,
@@ -19,6 +20,8 @@ export interface SurveyFormState {
   category?: SurveyCategory | null;
   type?: SurveyTypes | null;
   mode?: SurveyMode | null;
+  /** Country the survey is built for; null builds a Global survey. */
+  country?: Country | null;
   attributes: number[];
   modules_order: number[];
   submodules: number[];
@@ -36,6 +39,7 @@ const initialState: SurveyFormState = {
   category: null,
   type: null,
   mode: null,
+  country: null,
   attributes: [],
   modules_order: [],
   submodules: [],

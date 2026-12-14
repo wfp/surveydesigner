@@ -447,7 +447,66 @@ class ChoiceGroup(BaseWFPModelMixin):
         super().clean()
 
 
-class ChoiceGroupFile(BaseWFPModelMixin):
+class CountrySpecificFileMixin(models.Model):
+    """External CSV whose rows can be limited to the survey's country."""
+
+    is_country_specific = models.BooleanField(
+        "Country-specific?",
+        default=False,
+        help_text=(
+            "Surveys built for a country get only that country's rows. "
+            "Surveys with no country (Global) still get the whole file."
+        ),
+    )
+    country_column = models.CharField(
+        max_length=255,
+        blank=True,
+        default="iso3",
+        help_text="Column holding each row's ISO3 country code.",
+    )
+
+    class Meta:
+        abstract = True
+
+    @property
+    def export_filename(self):
+        """The name the file is exported and referenced under."""
+        raise NotImplementedError
+
+    def get_file_field(self):
+        raise NotImplementedError
+
+    def clean_country_settings(self, headers):
+        """Validate the country column against the file's ``headers``."""
+        if not self.is_country_specific:
+            return
+        self.country_column = str(self.country_column or "").strip()
+        if not self.country_column:
+            raise ValidationError(
+                {"country_column": "Choose the column that holds the country code."}
+            )
+        if headers is not None and self.country_column not in headers:
+            raise ValidationError(
+                {
+                    "country_column": (
+                        f"The file has no column '{self.country_column}'. "
+                        f"Available columns: {', '.join(headers) or 'none'}."
+                    )
+                }
+            )
+        file_field = self.get_file_field()
+        if file_field:
+            from .services.country_files import CountryFileError, check_country_file
+
+            # Surveys get this file split by country, which needs valid CSV
+            # throughout: find a problem now, not in every country's export.
+            try:
+                check_country_file(file_field, self.country_column)
+            except CountryFileError as exc:
+                raise ValidationError({file_field.field.name: str(exc)}) from exc
+
+
+class ChoiceGroupFile(CountrySpecificFileMixin, BaseWFPModelMixin):
     label = ""
     csv_file = models.FileField(upload_to="choice_lists/")
     description_markdown = models.TextField(blank=True)
@@ -456,7 +515,24 @@ class ChoiceGroupFile(BaseWFPModelMixin):
     class Meta:
         verbose_name = "Choice list with external file"
 
+    @property
+    def export_filename(self):
+        return os.path.basename(self.csv_file.name or "")
+
+    def get_file_field(self):
+        return self.csv_file
+
     def clean(self):
+        if self.is_country_specific:
+            from .services.country_files import CountryFileError, read_csv_headers
+
+            headers = None
+            if self.csv_file:
+                try:
+                    headers = read_csv_headers(self.csv_file)
+                except CountryFileError as exc:
+                    raise ValidationError({"csv_file": str(exc)}) from exc
+            self.clean_country_settings(headers)
 
         if self.csv_file:
             filename = os.path.basename(self.csv_file.name)
@@ -490,7 +566,7 @@ def pulldata_file_upload_to(instance, filename):
     return f"pulldata/{uuid.uuid4().hex}/{filename}"
 
 
-class PulldataFile(UserTrackingMixin, TimestampMixin):
+class PulldataFile(CountrySpecificFileMixin, UserTrackingMixin, TimestampMixin):
     """A CSV file that questions read with pulldata().
 
     Multiple assets may preserve the same basename; any number of questions
@@ -592,6 +668,15 @@ class PulldataFile(UserTrackingMixin, TimestampMixin):
         self._refresh_columns_from_pending_upload()
         self._refresh_digest_from_pending_upload()
         self._validate_attached_replacement_columns()
+        # Legacy rows may lack stored headers; export validation still checks.
+        self.clean_country_settings(list(self.columns) if self.columns else None)
+
+    @property
+    def export_filename(self):
+        return self.filename or os.path.basename(self.file.name or "")
+
+    def get_file_field(self):
+        return self.file
 
     @classmethod
     def schedule_storage_delete(cls, storage, name, using):
@@ -682,6 +767,115 @@ class PulldataFile(UserTrackingMixin, TimestampMixin):
                 self.schedule_storage_delete(
                     previous.file.storage, previous_name, using
                 )
+
+
+def country_override_upload_to(instance, filename):
+    # A folder per upload lets every override keep the parent's exact filename,
+    # which is the name questions and pulldata() calls refer to.
+    parent = instance.parent
+    name = (parent.export_filename if parent else "") or os.path.basename(filename)
+    return f"country_files/{uuid.uuid4().hex}/{name}"
+
+
+class CountryFileOverride(UserTrackingMixin, TimestampMixin):
+    """A country's own version of a country-specific external file.
+
+    It replaces that country's rows of the parent file in exported surveys and
+    is exported under the parent's filename.
+    """
+
+    country = models.ForeignKey(
+        "countries.Country",
+        related_name="file_overrides",
+        on_delete=models.PROTECT,
+    )
+    choice_group_file = models.ForeignKey(
+        ChoiceGroupFile,
+        related_name="country_overrides",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+    )
+    pulldata_file = models.ForeignKey(
+        PulldataFile,
+        related_name="country_overrides",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+    )
+    file = models.FileField(
+        "CSV file", upload_to=country_override_upload_to, max_length=512
+    )
+    row_count = models.PositiveIntegerField(default=0, editable=False)
+    notes = models.TextField(blank=True)
+
+    class Meta:
+        verbose_name = "Country override file"
+        ordering = ("country__name",)
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    models.Q(
+                        choice_group_file__isnull=False, pulldata_file__isnull=True
+                    )
+                    | models.Q(
+                        choice_group_file__isnull=True, pulldata_file__isnull=False
+                    )
+                ),
+                name="country_override_has_one_parent",
+            ),
+            models.UniqueConstraint(
+                fields=("choice_group_file", "country"),
+                condition=models.Q(choice_group_file__isnull=False),
+                name="country_override_unique_choice_file_country",
+            ),
+            models.UniqueConstraint(
+                fields=("pulldata_file", "country"),
+                condition=models.Q(pulldata_file__isnull=False),
+                name="country_override_unique_pulldata_file_country",
+            ),
+        ]
+
+    def __str__(self):
+        parent = self.parent
+        name = parent.export_filename if parent else "?"
+        return f"{name} – {self.country}" if self.country_id else name
+
+    @property
+    def parent(self):
+        return self.choice_group_file or self.pulldata_file
+
+    def _has_pending_upload(self):
+        return bool(self.file and not getattr(self.file, "_committed", True))
+
+    def clean(self):
+        super().clean()
+        parent = self.parent
+        if (self.choice_group_file_id is None) == (self.pulldata_file_id is None):
+            raise ValidationError(
+                "An override belongs to exactly one choice list or pull data file."
+            )
+        if not parent.is_country_specific:
+            raise ValidationError(
+                "Country overrides are only used when the file is country-specific."
+            )
+        if self.file and self._has_pending_upload():
+            from .services.country_files import (
+                CountryFileError,
+                inspect_override_upload,
+            )
+
+            max_size = settings.EXTERNAL_CHOICE_FILE_MAX_BYTES
+            if getattr(self.file, "size", 0) > max_size:
+                raise ValidationError(
+                    {
+                        "file": f"File size exceeds the maximum allowed size of {max_size / (1024 * 1024):g}MB."
+                    }
+                )
+            try:
+                self.row_count = inspect_override_upload(parent, self.file)
+            except CountryFileError as exc:
+                raise ValidationError({"file": str(exc)}) from exc
 
 
 class Choice(UserTrackingMixin, TimestampMixin, SoftDeleteMixin):

@@ -6,6 +6,9 @@ interface SurveysState {
   isLoading: boolean;
   error: AxiosError | null;
   data: Surveys | null;
+  // Organization scope (see organizationScopeKey) the data was loaded for;
+  // null when unknown.
+  scope?: string | null;
 }
 
 const initialState: SurveysState = {
@@ -24,12 +27,22 @@ export const surveysSlice = createSlice({
       error: null,
       isLoading: true,
     }),
-    setSurveys: (state, action: PayloadAction<Surveys>) => ({
-      ...state,
-      data: action.payload,
-      error: null,
-      isLoading: false,
-    }),
+    setSurveys: {
+      reducer: (
+        state,
+        action: PayloadAction<Surveys, string, { scope: string | null }>,
+      ) => ({
+        ...state,
+        data: action.payload,
+        scope: action.meta.scope,
+        error: null,
+        isLoading: false,
+      }),
+      prepare: (data: Surveys, scope?: string) => ({
+        payload: data,
+        meta: { scope: scope ?? null },
+      }),
+    },
     setSurveysError: (state, action: PayloadAction<AxiosError>) => ({
       ...state,
       error: action.payload,

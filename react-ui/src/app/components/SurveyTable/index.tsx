@@ -88,6 +88,11 @@ export const generateActions = (
   );
 };
 
+function CountryCell({ value }: { value: string | null }) {
+  const { t } = useTranslation();
+  return <span>{value || t("survey.globalCountry")}</span>;
+}
+
 type ColumnData = {
   id: number;
   name: string;
@@ -95,6 +100,7 @@ type ColumnData = {
   survey_category: string;
   survey_type: string;
   survey_mode: string;
+  country: string | null;
   attributes: string;
   updated_at: string;
   sortable_updated_at: string;
@@ -170,6 +176,11 @@ const SurveyTable = React.forwardRef(
       {
         Header: t("surveyTable.mode"),
         accessor: "survey_mode",
+      },
+      {
+        Header: t("surveyTable.country"),
+        accessor: "country",
+        Cell: CountryCell,
       },
       {
         Header: t("surveyTable.context"),

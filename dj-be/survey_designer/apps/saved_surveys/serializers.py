@@ -1,5 +1,7 @@
 from collections import defaultdict
 
+from countries.models import Country
+from countries.serializers import CountryListSerializer
 from modules.models import Submodule
 from organization.serializers import OrganizationListSerializer
 from questions.models import SubQuestion
@@ -18,6 +20,7 @@ class SavedSurveysReadSerializer(serializers.ModelSerializer):
     survey_category = SurveyCategoryListSerializer(read_only=True)
     survey_type = SurveyTypesListSerializer(read_only=True)
     survey_mode = SurveyModeListSerializer(read_only=True)
+    country = CountryListSerializer(read_only=True)
     attributes = SurveyAttributeListSerializer(many=True, read_only=True)
     subquestion_submodule_mapping = serializers.SerializerMethodField()
     submodules_order = serializers.SerializerMethodField()
@@ -64,6 +67,7 @@ class SavedSurveysReadSerializer(serializers.ModelSerializer):
             "survey_category",
             "survey_type",
             "survey_mode",
+            "country",
             "indicators",
             "submodules",
             "modules_order",
@@ -82,6 +86,11 @@ class SavedSurveysReadSerializer(serializers.ModelSerializer):
 
 class SavedSurveysWriteSerializer(serializers.ModelSerializer):
     subquestions = serializers.JSONField(required=False)
+    country = serializers.PrimaryKeyRelatedField(
+        queryset=Country.objects.filter(is_active=True),
+        required=False,
+        allow_null=True,
+    )
     submodules_order = serializers.PrimaryKeyRelatedField(
         many=True, queryset=Submodule.objects.all(), required=False
     )
@@ -107,6 +116,7 @@ class SavedSurveysWriteSerializer(serializers.ModelSerializer):
             "survey_category",
             "survey_type",
             "survey_mode",
+            "country",
             "subquestions",
             "indicators",
             "submodules",
@@ -177,6 +187,38 @@ class SavedSurveysWriteSerializer(serializers.ModelSerializer):
 
         return instance
 
+    def _validate_country_scope(self, data):
+        """The country must belong to one of the survey's organizations.
+
+        A partial update may send only one of the two, so the other comes
+        from the saved survey. An explicit null country (Global) is always
+        allowed.
+        """
+
+        if "country" not in data and "organizations" not in data:
+            return
+        instance = self.instance
+        if "country" in data:
+            country = data["country"]
+        else:
+            country = instance.country if instance is not None else None
+        if country is None:
+            return
+        if "organizations" in data:
+            organization_ids = [
+                organization.pk for organization in data["organizations"]
+            ]
+        elif instance is not None:
+            organization_ids = list(instance.organizations.values_list("pk", flat=True))
+        else:
+            organization_ids = []
+        if not country.organizations.filter(pk__in=organization_ids).exists():
+            raise serializers.ValidationError(
+                {
+                    "country": "Country must belong to at least one selected organization."
+                }
+            )
+
     def validate(self, data):
         survey_category = data.get("survey_category")
         survey_type = data.get("survey_type")
@@ -221,6 +263,8 @@ class SavedSurveysWriteSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 "Survey mode must belong to at least one selected organization."
             )
+
+        self._validate_country_scope(data)
 
         if (
             attributes

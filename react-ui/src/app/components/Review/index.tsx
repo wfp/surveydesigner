@@ -209,6 +209,8 @@ function Review({
       ),
       languages: getValues("languages").map((item) => item.language),
       indicators: surveyForm.indicators,
+      // The preview uses the same country-specific files as the export.
+      country: surveyForm.country ? surveyForm.country.id : null,
     };
     const cookies = new Cookies();
     const csrfToken = cookies.get("csrftoken");

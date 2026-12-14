@@ -2,6 +2,7 @@ from django.urls import path
 from rest_framework import routers
 
 from .views import (
+    ExternalFilesView,
     GenerateDocForm,
     GenerateXLSForm,
     IndicatorViewSet,
@@ -27,6 +28,7 @@ urlpatterns.extend(
         path("upload/", UploadXLSForm.as_view(), name="upload_xls_form"),
         path("preview/", PreviewXLSForm.as_view(), name="preview_xls_form"),
         path("validate/", ValidateXLSForm.as_view(), name="validate_xls_form"),
+        path("external-files/", ExternalFilesView.as_view(), name="external_files"),
         path(
             "order-validation/",
             SubmoduleCompositionValidationView.as_view(),

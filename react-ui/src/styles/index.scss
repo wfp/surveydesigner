@@ -302,6 +302,93 @@
   white-space: nowrap;
 }
 
+.survey-country-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.survey-country-option__code {
+  color: #5a6872;
+  font-family: monospace;
+  font-size: 0.8rem;
+}
+
+.survey-country-hint {
+  color: #5a6872;
+  font-size: 0.8rem;
+  margin-top: 0.35rem;
+}
+
+.external-files-panel {
+  border-top: 1px solid #d8e0e5;
+  margin-top: 2rem;
+  padding-top: 1.25rem;
+  width: 100%;
+
+  .wfp--callout,
+  .wfp--inline-notification {
+    max-width: none;
+    margin-bottom: 1rem;
+  }
+}
+
+.external-files-panel__header {
+  display: flex;
+  align-items: baseline;
+  gap: 1rem;
+  margin-bottom: 0.75rem;
+}
+
+.external-files-panel__target {
+  color: #5a6872;
+  font-size: 0.875rem;
+}
+
+.external-files-panel__table {
+  border-collapse: collapse;
+  width: 100%;
+
+  th,
+  td {
+    border-bottom: 1px solid #e8edf0;
+    padding: 0.5rem 0.75rem 0.5rem 0;
+    text-align: left;
+    vertical-align: top;
+  }
+
+  th {
+    color: #5a6872;
+    font-size: 0.75rem;
+    font-weight: 600;
+    text-transform: uppercase;
+  }
+}
+
+.external-files-panel__source {
+  color: #5a6872;
+  font-size: 0.8rem;
+  margin-top: 0.15rem;
+}
+
+.external-files-panel__outdated {
+  color: #c5192d;
+  font-size: 0.8rem;
+  margin-top: 0.25rem;
+}
+
+.external-files-panel__retry {
+  margin-top: 0.5rem;
+}
+
+.generate-publish-hint {
+  color: #5a6872;
+  font-size: 0.875rem;
+  margin-bottom: 1rem;
+  max-width: 22rem;
+}
+
 .survey-category-organizations-tooltip.wfp--tooltip--trigger {
   flex: 0 1 45%;
   min-width: 0;

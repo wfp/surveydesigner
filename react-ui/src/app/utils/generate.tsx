@@ -47,6 +47,7 @@ export function getDataForGeneration(
   let sub_questions;
   let survey_type;
   let languages;
+  let country;
 
   if (modulesData && !isSharedSurvey) {
     submodules_order = modulesData.current.modules_order.flatMap(
@@ -57,6 +58,7 @@ export function getDataForGeneration(
       return String(sub_question).split("-").length <= 1;
     });
     survey_type = surveyForm.type ? surveyForm.type.id : null;
+    country = surveyForm.country ? surveyForm.country.id : null;
     languages =
       surveyForm.languages &&
       surveyForm.languages.map((item: any) => item.language);
@@ -68,6 +70,7 @@ export function getDataForGeneration(
       surveyForm.subquestion_submodule_mapping[key].map((item: any) => item.id),
     );
     survey_type = surveyForm.survey_type ? surveyForm.survey_type.id : null;
+    country = surveyForm.country ? surveyForm.country.id : null;
     // Handle languages directly for shared surveys or fallback
     languages = isSharedSurvey
       ? (surveyForm.languages || []).map((item: any) => item.language)
@@ -76,6 +79,7 @@ export function getDataForGeneration(
   return {
     name: surveyForm.name || `survey_${timestamp}`,
     survey_type,
+    country,
     submodules: getOrderedSubmodules(surveyForm, modulesData),
     sub_questions,
     submodules_order,
@@ -88,7 +92,7 @@ type SurveyFormOrganizations = {
   organizations?: Array<{ id: number | string }>;
 };
 
-const getOrganizationHeaders = (
+export const getOrganizationHeaders = (
   surveyForm: SurveyFormOrganizations | null | undefined,
 ): Record<string, string> => {
   if (!surveyForm?.organizations?.length) {

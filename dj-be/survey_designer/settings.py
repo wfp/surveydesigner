@@ -108,6 +108,7 @@ LOCAL_APPS = [
     "survey_designer.apps.surveys",
     "survey_designer.apps.organization",
     "survey_designer.apps.frontend_content",
+    "survey_designer.apps.countries",
 ]
 
 INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS

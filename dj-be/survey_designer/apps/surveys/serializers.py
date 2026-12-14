@@ -1,3 +1,4 @@
+from countries.serializers import CountryListSerializer
 from organization.serializers import OrganizationListSerializer
 from questions.models import SubQuestion
 from rest_framework import serializers
@@ -78,6 +79,7 @@ class SurveyCategoryListSerializer(serializers.ModelSerializer):
 class SurveysSerializer(serializers.Serializer):
     categories = SurveyCategorySerializer(many=True)
     modes = SurveyModeSerializer(many=True)
+    countries = CountryListSerializer(many=True)
 
 
 class SubquestionListSerializer(serializers.ModelSerializer):
