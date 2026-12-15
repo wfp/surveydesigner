@@ -6,7 +6,7 @@ export interface SubmodulesState {
   isLoading: boolean;
   error: AxiosError | null;
   data: SubmoduleWithQuestions[] | null;
-  selectedOptions: number[] | null;
+  selectedOptions: (string | number)[] | null;
 }
 
 const initialState: SubmodulesState = {
@@ -47,7 +47,7 @@ export const submodulesSlice = createSlice({
       error: initialState.error,
       data: initialState.data,
     }),
-    setSelectedSubmodulesOptions: (state, action: PayloadAction<number[]>) => ({
+    setSelectedSubmodulesOptions: (state, action: PayloadAction<(string | number)[]>) => ({
       ...state,
       selectedOptions: action.payload,
     }),

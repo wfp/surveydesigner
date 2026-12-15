@@ -1,5 +1,5 @@
 import React, { ChangeEvent, useEffect, useState } from "react";
-import { Draggable, Droppable } from "react-beautiful-dnd";
+import { Draggable, Droppable } from "@hello-pangea/dnd";
 
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
@@ -157,7 +157,7 @@ function ModuleListItem({
           modifiers={[]}
           placement="top"
           trigger="hover"
-          useWrapper
+          createRefWrapper
         >
           {label}
         </Tooltip>
@@ -187,8 +187,8 @@ function ModuleListItem({
             className="survey-list-row__icon-link"
             onClick={() => openPopup(adminUrl)}
           >
-            <FontAwesomeIcon
-              description={adminUrl}
+            <FontAwesomeIcon aria-hidden={false} role="img"
+              aria-label={adminUrl}
               icon={faArrowUpRightFromSquare}
               className="wfp--btn__icon cms-link-icon"
             />

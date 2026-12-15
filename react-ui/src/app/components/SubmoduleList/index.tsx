@@ -145,7 +145,7 @@ function SubmoduleList({
                   labelText={label}
                   checked={selectedOptions.has(item.id)}
                   onChange={(event, checked, customId) =>
-                    handleItemChange(checked, item)
+                    handleItemChange(checked ?? false, item)
                   }
                 />
                 {/* eslint-disable-next-line jsx-a11y/anchor-is-valid */}
@@ -329,13 +329,13 @@ function SubmoduleList({
   };
 
   const getSubQuestionsCountFromSelectedOptions = (
-    selectedOptions,
-    submodulesMap,
+    selectedOptions: Set<string | number>,
+    submodulesMap: SubmoduleListProps["submodulesMap"],
   ) => {
     let count = 0;
     const visited = new Set();
 
-    const traverseSubmodule = (submodule) => {
+    const traverseSubmodule = (submodule: Submodule) => {
       if (visited.has(submodule.id)) return;
       visited.add(submodule.id);
 
@@ -383,9 +383,9 @@ function SubmoduleList({
       (acc, cur) => (selectedOptions.has(cur.id) ? acc : false),
       true,
     );
-    const allItemIds = allItems.map((item) => item.id);
+    const allItemIds = new Set<string | number>(allItems.map((item) => item.id));
     const adjustedSelectedOptions =
-      [...selectedOptions].filter((id) => allItemIds.includes(id)) || [];
+      [...selectedOptions].filter((id) => allItemIds.has(id)) || [];
 
     if (adjustedSelectedOptions.length && allSelected && !isChecked) {
       setSelectAll({ isChecked: true, run: false });

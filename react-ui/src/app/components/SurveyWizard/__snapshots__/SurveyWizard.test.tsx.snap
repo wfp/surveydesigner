@@ -3809,7 +3809,7 @@ exports[`SurveyWizard > should render 1`] = `
     class="wfp--wrapper--background-lighter"
   >
     <div
-      class="wfp--wrapper wfp--wrapper--width-lg"
+      class="wfp--wrapper wfp--wrapper--width-lg wfp--wrapper--spacing-md"
     >
       <div
         class="wfp--wrapper wfp--wrapper--width-lg"
@@ -3971,11 +3971,11 @@ exports[`SurveyWizard > should render 1`] = `
                         class="wfp--tooltip--trigger"
                       >
                         <svg
-                          aria-hidden="true"
+                          aria-hidden="false"
+                          aria-label="help"
                           class="svg-inline--fa fa-circle-question wfp--btn__icon info-icon"
                           data-icon="circle-question"
                           data-prefix="fas"
-                          description="help"
                           focusable="false"
                           role="img"
                           style="margin-left: 0.5rem;"
@@ -4172,11 +4172,11 @@ exports[`SurveyWizard > should render 1`] = `
                     >
                       actions.next
                       <svg
-                        aria-hidden="true"
+                        aria-hidden="false"
+                        aria-label="next"
                         class="svg-inline--fa fa-arrow-right wfp--btn__icon"
                         data-icon="arrow-right"
                         data-prefix="fas"
-                        description="next"
                         focusable="false"
                         role="img"
                         viewBox="0 0 448 512"

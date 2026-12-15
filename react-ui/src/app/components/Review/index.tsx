@@ -111,7 +111,7 @@ function Review({
 
       setSubmoduleMap(submodulesMapValue);
       setLanguages([
-        { language: "en", language_display: "English" },
+        { language: "en" as const, language_display: "English" },
         ...translations,
       ]);
 
@@ -202,7 +202,7 @@ function Review({
       name: surveyForm.name || `survey_${timestamp}`,
       submodules: surveyForm.submodules,
       sub_questions: aggregateSubquestionsFromSubmodule(subQuestions).map(
-        (item) => item.id,
+        (item: SubQuestion) => item.id,
       ),
       submodules_order: modulesData.current.modules_order.flatMap(
         (moduleId) => modulesData.current.submodules_order[moduleId],
@@ -346,7 +346,7 @@ function Review({
     return [submodulesMap, translations];
   }
 
-  function getRootQuestionsCount(submodules) {
+  function getRootQuestionsCount(submodules: SubmoduleWithQuestions[] | null) {
     const rootQuestionsCount =
       submodules?.flatMap(({ root_questions }) => root_questions).length || 0;
 
@@ -365,9 +365,7 @@ function Review({
       <div style={{ position: "fixed", bottom: 20, right: 20, zIndex: 2 }}>
         {APIError && (
           <Callout
-            key={`preview-api-error-${previewNotificationVersion}`}
-            iconDescription="close"
-            kind="error"
+            key={`preview-api-error-${previewNotificationVersion}`}            kind="error"
             lowContrast
             statusIconDescription=""
             subtitle={getApiErrorSummary(
@@ -383,15 +381,11 @@ function Review({
 
         {previewData && previewData.errors && previewData.errors.length > 0 && (
           <ToastNotification
-            key={`preview-errors-${previewNotificationVersion}`}
-            iconDescription="close"
-            kind="error"
+            key={`preview-errors-${previewNotificationVersion}`}            kind="error"
             lowContrast
             statusIconDescription=""
             subtitle=""
-            title="Preview Errors"
-            caption=""
-            // eslint-disable-next-line jsx-a11y/aria-role
+            title="Preview Errors"            // eslint-disable-next-line jsx-a11y/aria-role
             role="preview_errors"
           >
             {wrapMessages(previewData.errors)}
@@ -402,9 +396,7 @@ function Review({
           previewData.warnings &&
           previewData.warnings.length > 0 && (
             <Callout
-              key={`preview-warnings-${previewNotificationVersion}`}
-              iconDescription="close"
-              kind="warning"
+              key={`preview-warnings-${previewNotificationVersion}`}              kind="warning"
               lowContrast
               statusIconDescription=""
               subtitle=""

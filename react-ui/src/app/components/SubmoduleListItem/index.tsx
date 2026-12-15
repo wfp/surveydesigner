@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { Draggable } from "react-beautiful-dnd";
+import { Draggable } from "@hello-pangea/dnd";
 import { Controller } from "react-hook-form";
 
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
@@ -59,7 +59,7 @@ function SubmoduleListItem({
         modifiers={[]}
         placement="top"
         trigger="hover"
-        useWrapper
+        createRefWrapper
       >
         {label}
       </Tooltip>
@@ -131,7 +131,7 @@ function SubmoduleListItem({
                       checked={submodules.includes(submodule.id)}
                       onChange={(event, checked, customId) => {
                         event.persist();
-                        handleSubmoduleChange(checked, submodule, event);
+                        handleSubmoduleChange(checked ?? false, submodule, event);
                       }}
                     />
 

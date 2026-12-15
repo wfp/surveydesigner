@@ -2,7 +2,7 @@ import React from "react";
 import "@testing-library/jest-dom";
 import { vi } from "vitest";
 import { Provider } from "react-redux";
-import { DragDropContext, Droppable } from "react-beautiful-dnd";
+import { DragDropContext, Droppable } from "@hello-pangea/dnd";
 import { useForm } from "react-hook-form";
 import { render, screen, waitFor } from "../../utils/tests";
 import ModuleListItem from "./index";

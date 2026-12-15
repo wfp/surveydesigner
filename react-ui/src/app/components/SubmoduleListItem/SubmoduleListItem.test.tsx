@@ -1,6 +1,6 @@
 import React from "react";
 import "@testing-library/jest-dom";
-import { DragDropContext, Droppable } from "react-beautiful-dnd";
+import { DragDropContext, Droppable } from "@hello-pangea/dnd";
 import { FormProvider, useForm } from "react-hook-form";
 import { render, screen } from "../../utils/tests";
 import SubmoduleListItem from "./index";

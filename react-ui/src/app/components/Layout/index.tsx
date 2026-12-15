@@ -34,7 +34,7 @@ function MainLayout(props: MainLayoutProps) {
           )}
         </Wrapper>
       )}
-      <Wrapper background="lighter" pageWidth="lg" spacing="lg">
+      <Wrapper background="lighter" pageWidth="lg" spacing="md">
         {children}
         {isLoading && (
           <Loading

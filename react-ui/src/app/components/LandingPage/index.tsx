@@ -9,8 +9,8 @@ import styles from "./styles.module.scss";
 
 function LandingPage() {
   const { t } = useTranslation();
-  const location = useLocation<LandingPageLocation>();
-  const { from } = location.state || {};
+  const location = useLocation();
+  const { from } = (location.state as LandingPageLocation | null) || {};
   if (from) {
     localStorage.setItem("from", JSON.stringify(from));
   }

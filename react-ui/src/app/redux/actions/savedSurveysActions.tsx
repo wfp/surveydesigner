@@ -149,7 +149,7 @@ export const putSavedSurvey = createAppAsyncThunk(
 );
 
 interface DeleteSavedSurveyParams {
-  uuid: number | null;
+  uuid: SavedSurvey["uuid"] | null;
 }
 
 export const deleteSavedSurvey = createAppAsyncThunk(
@@ -229,11 +229,11 @@ export const getSavedSurveyCopy = createAppAsyncThunk(
     const cookies = new Cookies();
     const csrfToken = cookies.get("csrftoken");
     dispatch(savedSurveysActions.getSavedSurveys());
-    let response: AxiosResponse<SavedSurvey> | undefined;
+
 
     try {
       if (!uuid || uuid === null) throw new Error("No survey id provided");
-      response = await API.get(`/saved-surveys/${uuid}/copy/`, {
+      const response = await API.get<SavedSurvey>(`/saved-surveys/${uuid}/copy/`, {
         headers: {
           "Content-Type": "application/json",
           "X-CSRFToken": csrfToken,
@@ -245,6 +245,7 @@ export const getSavedSurveyCopy = createAppAsyncThunk(
           msg: "Survey Copied successfully",
         }),
       );
+      return response;
     } catch (err: any) {
       dispatch(
         notificationsActions.setErrorNotification({
@@ -255,6 +256,5 @@ export const getSavedSurveyCopy = createAppAsyncThunk(
       dispatch(savedSurveysActions.setSavedSurveysError(err));
       throw err;
     }
-    return response;
   },
 );

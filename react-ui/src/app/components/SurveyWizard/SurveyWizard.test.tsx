@@ -1,6 +1,6 @@
 import React from "react";
 import "@testing-library/jest-dom";
-import { DragDropContext, Droppable } from "react-beautiful-dnd";
+import { DragDropContext, Droppable } from "@hello-pangea/dnd";
 import { FormProvider } from "react-hook-form";
 import { Provider } from "react-redux";
 import { MemoryRouter } from "react-router-dom";

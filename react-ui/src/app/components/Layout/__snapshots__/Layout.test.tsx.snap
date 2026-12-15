@@ -3810,7 +3810,7 @@ exports[`Layout > should match snapshot 1`] = `
     class="wfp--wrapper--background-lighter"
   >
     <div
-      class="wfp--wrapper wfp--wrapper--width-lg"
+      class="wfp--wrapper wfp--wrapper--width-lg wfp--wrapper--spacing-md"
     >
       TEST_CHILDREN
     </div>

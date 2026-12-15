@@ -1,5 +1,5 @@
 import React from "react";
-import { flags } from "../../../locales/i18n";
+
 
 export const enFlag = () => (
   <svg

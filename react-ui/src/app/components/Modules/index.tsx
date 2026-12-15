@@ -13,7 +13,7 @@ import {
   DragDropContext,
   Droppable,
   OnDragEndResponder,
-} from "react-beautiful-dnd";
+} from "@hello-pangea/dnd";
 import { useTranslation } from "react-i18next";
 import { useAppDispatch, useAppSelector } from "../../redux/store";
 import { fetchModules } from "../../redux/actions/modulesActions";
@@ -431,7 +431,7 @@ function Modules({
 
       Object.keys(modulesData.current.submodules_order).forEach((moduleId) => {
         if (!visibleModuleIds.includes(Number(moduleId))) {
-          delete modulesData.current.submodules_order[moduleId];
+          delete modulesData.current.submodules_order[Number(moduleId)];
         }
       });
 
@@ -631,9 +631,7 @@ function Modules({
       >
         {submitError && (
           <Callout
-            className="modules-validation-callout"
-            iconDescription="close"
-            kind="error"
+            className="modules-validation-callout"            kind="error"
             lowContrast
             statusIconDescription=""
             subtitle={getErrorDisplay(submitError)}

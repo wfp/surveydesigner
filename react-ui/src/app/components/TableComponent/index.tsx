@@ -1,19 +1,32 @@
 import React from "react";
-import { Column, usePagination, useTable, useSortBy } from "react-table";
+import {
+  ColumnDef,
+  SortingState,
+  flexRender,
+  getCoreRowModel,
+  getPaginationRowModel,
+  getSortedRowModel,
+  useReactTable,
+} from "@tanstack/react-table";
 import { Pagination, Table } from "@wfp/react";
 
-interface Props {
-  data: any[];
-  columns: Column<any>[];
+export type DataColumn<T extends object> = ColumnDef<T> & {
+  accessorKey: Extract<keyof T, string>;
+  header: string;
+};
+
+interface Props<T extends object> {
+  data: T[];
+  columns: DataColumn<T>[];
   defaultPageSize?: number;
   showPagination?: boolean;
   totalItems?: number;
   showSort?: boolean;
-  loadPage?: (filters: { [key: string]: string }) => void;
-  sortBy?: { id: string; desc: boolean }[];
+  loadPage?: (filters: { page_size: number; page: number }) => void;
+  sortBy?: SortingState;
 }
 
-export function TableComponent({
+export function TableComponent<T extends object>({
   data,
   columns,
   defaultPageSize = 10,
@@ -22,124 +35,115 @@ export function TableComponent({
   showSort = false,
   loadPage,
   sortBy,
-}: Props) {
-  const memoColumns = React.useMemo(
-    () =>
-      columns && columns.length
-        ? columns.map((column, index) => ({
-            ...column,
-            id: `id_${index}`,
-            Header:
-              typeof column.Header === "object"
-                ? column.Header
-                : (column.Header as string),
-          }))
-        : [],
-    [columns]
+}: Props<T>) {
+  const memoData = React.useMemo(
+    () => (Array.isArray(data) ? data : []),
+    [data],
   );
-  const memoSortBy = React.useMemo(
-    () =>
-      sortBy && sortBy.length
-        ? sortBy.map((sortingObject) => {
-            const conColumn = memoColumns?.find(
-              (column) => column.accessor === sortingObject.id
-            );
-            return {
-              ...sortingObject,
-              id: conColumn ? conColumn.id : sortingObject.id,
-            };
-          })
-        : [],
-    [sortBy, memoColumns]
-  );
-
-  const dataArray = Array.isArray(data) ? data : [];
-  const memoData = React.useMemo(() => dataArray, [data]);
-  const {
-    getTableProps,
-    getTableBodyProps,
-    headerGroups,
-    prepareRow,
-    page,
-    gotoPage,
-    setPageSize,
-    state: { pageIndex, pageSize },
-  } = useTable(
-    {
-      data: memoData,
-      columns: memoColumns,
-      initialState: {
-        pageIndex: 0,
-        pageSize: defaultPageSize,
-        sortBy: memoSortBy,
-      },
-      disableSortBy: !sortBy,
+  const table = useReactTable({
+    data: memoData,
+    columns,
+    initialState: {
+      pagination: { pageIndex: 0, pageSize: defaultPageSize },
+      sorting: sortBy || [],
     },
-    useSortBy,
-    usePagination
-  );
+    enableSorting: showSort,
+    sortDescFirst: false,
+    manualPagination: !!loadPage,
+    rowCount: totalItems,
+    getCoreRowModel: getCoreRowModel(),
+    getSortedRowModel: getSortedRowModel(),
+    getPaginationRowModel: getPaginationRowModel(),
+  });
+  const { pageIndex, pageSize } = table.getState().pagination;
 
-  const changePage: any = (page: { page: number; pageSize: number }) => {
-    gotoPage(page.page - 1);
-
-    // Update PageSize
-    if (pageSize !== page.pageSize) {
-      setPageSize(page.pageSize);
-    }
-    if (loadPage) loadPage({ page_size: page.pageSize, page: page.page });
+  const changePage = ({
+    page,
+    pageSize: nextPageSize,
+  }: {
+    page: number;
+    pageSize: number;
+  }) => {
+    table.setPagination({ pageIndex: page - 1, pageSize: nextPageSize });
+    loadPage?.({ page_size: nextPageSize, page });
   };
 
   return (
     <>
-      <Table {...getTableProps()}>
+      <Table>
         <thead>
-          {headerGroups.map((headerGroup: any) => (
-            <tr {...headerGroup.getHeaderGroupProps()}>
-              {headerGroup.headers.map((column) => (
-                <th
-                  {...column.getHeaderProps(column.getSortByToggleProps())}
-                  className="survey-table-header"
-                  style={{ width: column.width }}
-                >
-                  {showSort && column.canSort ? (
-                    <div
-                      {...column.getSortByToggleProps()}
-                      style={{
-                        display: "flex",
-                        flexWrap: "wrap",
-                        justifyContent: "space-between",
-                      }}
-                    >
-                      <div>{column.render("Header")}</div>
-                      <div>
-                        {column.isSorted
-                          ? column.isSortedDesc
+          {table.getHeaderGroups().map((group) => (
+            <tr key={group.id}>
+              {group.headers.map((header) => {
+                const sorted = header.column.getIsSorted();
+                return (
+                  <th
+                    key={header.id}
+                    colSpan={header.colSpan}
+                    className="survey-table-header"
+                    style={{ width: header.column.columnDef.size }}
+                    aria-sort={
+                      header.column.getCanSort()
+                        ? sorted === "asc"
+                          ? "ascending"
+                          : sorted === "desc"
+                            ? "descending"
+                            : "none"
+                        : undefined
+                    }
+                  >
+                    {header.isPlaceholder ? null : header.column.getCanSort() ? (
+                      <button
+                        type="button"
+                        onClick={header.column.getToggleSortingHandler()}
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          width: "100%",
+                          border: 0,
+                          padding: 0,
+                          background: "transparent",
+                          font: "inherit",
+                          color: "inherit",
+                          cursor: "pointer",
+                        }}
+                      >
+                        <span>
+                          {flexRender(
+                            header.column.columnDef.header,
+                            header.getContext(),
+                          )}
+                        </span>
+                        <span aria-hidden="true">
+                          {sorted === "desc"
                             ? " ↓"
-                            : " ↑"
-                          : "↑↓"}
-                      </div>
-                    </div>
-                  ) : (
-                    column.render("Header")
-                  )}
-                </th>
-              ))}
+                            : sorted === "asc"
+                              ? " ↑"
+                              : "↑↓"}
+                        </span>
+                      </button>
+                    ) : (
+                      flexRender(
+                        header.column.columnDef.header,
+                        header.getContext(),
+                      )
+                    )}
+                  </th>
+                );
+              })}
             </tr>
           ))}
         </thead>
-        <tbody {...getTableBodyProps()}>
-          {page.map((row) => {
-            prepareRow(row);
-            return (
-              <tr {...row.getRowProps()}>
-                {row.cells.map((cell) => (
-                  <td {...cell.getCellProps()} className="survey-table-cell">
-                    {cell.render("Cell")}
-                  </td>
-                ))}
-              </tr>
-            );
-          })}
+        <tbody>
+          {table.getRowModel().rows.map((row) => (
+            <tr key={row.id}>
+              {row.getVisibleCells().map((cell) => (
+                <td key={cell.id} className="survey-table-cell">
+                  {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                </td>
+              ))}
+            </tr>
+          ))}
         </tbody>
       </Table>
       {showPagination && (
@@ -147,7 +151,7 @@ export function TableComponent({
           pageSize={pageSize}
           pageSizes={[10, 20, 30]}
           page={pageIndex + 1}
-          totalItems={totalItems || (Array.isArray(data) ? data.length : 0)}
+          totalItems={totalItems ?? memoData.length}
           onChange={changePage}
         />
       )}

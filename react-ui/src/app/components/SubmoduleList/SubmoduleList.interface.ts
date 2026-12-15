@@ -20,7 +20,7 @@ export interface SubmoduleListProps {
     isChecked: boolean;
     run: boolean;
   };
-  selectedOptions: Set<number>;
+  selectedOptions: Set<string | number>;
   setCollapseAll: (collapseAll: CheckboxState) => void;
   setNumberOfQuestionsToBeGenerated: (numberOfQuestions: number) => void;
   setSelectAll: (selectAll: CheckboxState) => void;
