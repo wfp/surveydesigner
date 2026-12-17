@@ -173,6 +173,14 @@ class IsSuperAdmin(permissions.BasePermission):
         return request.user.is_superuser
 
 
+class IsActiveSuperuser(permissions.BasePermission):
+    """Allow access only to an authenticated, active superuser."""
+
+    def has_permission(self, request, view):
+        user = request.user
+        return bool(user.is_authenticated and user.is_active and user.is_superuser)
+
+
 class IsAdmin(permissions.BasePermission):
     def has_permission(self, request, view):
         return (

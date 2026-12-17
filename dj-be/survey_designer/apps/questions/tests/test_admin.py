@@ -15,7 +15,7 @@ from django.contrib.auth.models import Group
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 from lxml import html
-from modules.models import Module, Submodule
+from modules.models import Indicator, Module, Submodule
 from questions.admin import (
     RecallPeriodAdmin,
     RepeatSectionAdmin,
@@ -276,6 +276,21 @@ def test_base_questions_list_view(logged_admin_client, xls_form_data):
     url = get_model_admin_base_url(BaseQuestion, "_changelist")
     response = logged_admin_client.get(url)
     assert response.status_code == 200
+
+
+def test_base_questions_list_view_filters_by_indicator(
+    logged_admin_client, root_question_1, root_question_2
+):
+    indicator = Indicator.objects.create(name="Target", label="Target")
+    indicator.questions.add(root_question_1.base_question)
+
+    response = logged_admin_client.get(
+        get_model_admin_base_url(BaseQuestion, "_changelist"),
+        {"indicators__pk": indicator.pk},
+    )
+
+    assert response.status_code == 200
+    assert list(response.context["cl"].result_list) == [root_question_1.base_question]
 
 
 def test_base_questions_list_view_filters_by_choice_group_file(
@@ -932,6 +947,20 @@ def test_root_question_search_view(logged_admin_client, root_question_1):
     response = logged_admin_client.get(url)
     assert response.status_code == 200
     assert root_question_1.name in response.content.decode()
+
+
+def test_root_question_list_view_filters_by_submodule(
+    logged_admin_client, submodule_1, submodule_2
+):
+    response = logged_admin_client.get(
+        get_model_admin_base_url(RootQuestion, "_changelist"),
+        {"submodule__pk": submodule_1.pk},
+    )
+
+    assert response.status_code == 200
+    assert set(response.context["cl"].result_list) == set(
+        submodule_1.root_questions.all()
+    )
 
 
 def test_calculation_search_view(logged_admin_client, calculation_1):
