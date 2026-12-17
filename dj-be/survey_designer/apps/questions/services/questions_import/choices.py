@@ -14,6 +14,8 @@ class ChoicesImport(BaseImport):
         # "<value in spreadsheet>": "<enum attribute>"
         "choice_list": "CHOICE_LIST",
         "name": "NAME",
+        "id": "external_id",
+        "prefix": "prefix",
     }
 
     def __init__(self, choices_sheet, languages_dict, user, *args, **kwargs):
@@ -27,17 +29,21 @@ class ChoicesImport(BaseImport):
         self.cleaned_data = defaultdict(lambda: dict(choices=[]))
 
     def validate_and_set_columns(self):
-        columns = []
-        language_columns = []
+        columns = {}
+        language_columns = {}
 
         language_label_prefix = "label::"
         inv_languages_dict = {v: k for k, v in self.languages_dict.items()}
         for counter, cell in enumerate(self.work_sheet[1]):
-            if not cell.value:
+            if not isinstance(cell.value, str):
                 continue
             key = self.columns_mapping.get(cell.value.lower())
             if key:
-                columns.append((key, counter))
+                if key in columns:
+                    raise QuestionImportException(
+                        f"Duplicate choices column: {cell.value}"
+                    )
+                columns[key] = counter
                 continue
 
             if language_label_prefix in cell.value:
@@ -60,14 +66,19 @@ class ChoicesImport(BaseImport):
                         f"Language not found for column: {cell.value}"
                     )
 
-                language_columns.append((language_code or code, counter))
+                language_key = language_code or code
+                if language_key in language_columns:
+                    raise QuestionImportException(
+                        f"Duplicate choices column: {cell.value}"
+                    )
+                language_columns[language_key] = counter
 
-        if len(self.columns_mapping) != len(columns):
+        if not {"CHOICE_LIST", "NAME"}.issubset(columns):
             raise QuestionImportException(
                 "Incorrect choices spreadsheet. Missing columns."
             )
 
-        if not language_columns:
+        if ENGLISH_LANGUAGE_CODE not in language_columns:
             raise QuestionImportException(
                 "Question translation column missing or not correct."
             )
@@ -80,6 +91,7 @@ class ChoicesImport(BaseImport):
             self.validate_and_set_columns()
         except QuestionImportException as error:
             self.non_form_errors.append(str(error))
+            return
 
         choice_option_names = defaultdict(set)
 
@@ -116,8 +128,19 @@ class ChoicesImport(BaseImport):
                 if translation:
                     choice_languages[language.name] = translation
 
+            metadata = {}
+            for field in ("external_id", "prefix"):
+                column = getattr(self.columns, field, None)
+                if column is not None and (value := self.get_value(row, column)):
+                    metadata[field] = value
+
             self.cleaned_data[choice_list_value]["choices"].append(
-                {"name": name, "label": label, "languages": choice_languages}
+                {
+                    "name": name,
+                    "label": label,
+                    "languages": choice_languages,
+                    "metadata": metadata,
+                }
             )
 
     def get_processed_names(self) -> set:
@@ -125,16 +148,22 @@ class ChoicesImport(BaseImport):
 
     def _choice_group_has_changes(self, choice_group, choices_data):
         existing_choices = {
-            choice.name.casefold(): choice
+            choice.name: choice
             for choice in choice_group.choices.prefetch_related("translations").all()
         }
 
-        for idx, choice_data in enumerate(choices_data, start=1):
-            existing_choice = existing_choices.get(choice_data["name"].casefold())
+        for choice_data in choices_data:
+            existing_choice = existing_choices.get(choice_data["name"])
             if existing_choice is None:
                 return True
 
             if existing_choice.label != choice_data["label"]:
+                return True
+
+            if any(
+                getattr(existing_choice, field) != value
+                for field, value in choice_data["metadata"].items()
+            ):
                 return True
 
             if getattr(existing_choice, "order", 0) in (None, 0):
@@ -183,6 +212,7 @@ class ChoicesImport(BaseImport):
                         name=choice_name,
                         defaults={
                             "label": label,
+                            **choices_data["metadata"],
                             **self.user_tracking_kwargs,
                         },
                     )

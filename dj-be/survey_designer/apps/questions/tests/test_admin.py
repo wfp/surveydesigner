@@ -228,6 +228,10 @@ def test_choice_group_admin_edit_view(logged_admin_client, choices_1, root_quest
     response = logged_admin_client.get(url)
     assert response.status_code == 200
 
+    tree = html.fromstring(response.content)
+    for field in ("external_id", "prefix"):
+        assert tree.xpath(f"//input[@name='choices-0-{field}' and not(@disabled)]")
+
 
 def test_choice_group_search_view(logged_admin_client, choices_1):
     _assert_admin_search_works(logged_admin_client, ChoiceGroup, choices_1.name)

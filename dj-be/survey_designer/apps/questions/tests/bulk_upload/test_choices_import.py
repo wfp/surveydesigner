@@ -291,3 +291,61 @@ class TestCaseInsensitiveChoicesImport(TestCase):
             ChoiceGroup.objects.filter(name__iexact="yesnodkref").count(), 1
         )
         self.assertEqual(created["yesnodkref"].id, self.choice_group.id)
+
+
+def _metadata_import(admin, headers, values):
+    sheet = Workbook().active
+    sheet.append(["choice_list", "name", "label::English (en)", *headers])
+    sheet.append(["Metadata", "A", "Alpha", *values])
+    importer = ChoicesImport(sheet, dict(settings.LANGUAGES), admin)
+    importer.process()
+    assert importer.is_valid(), importer.non_form_errors
+    return importer
+
+
+@pytest.mark.django_db
+def test_choice_metadata_preview_and_reimport(admin):
+    external_id = "9508742a-09ac-4c87-b526-fa533d09afac"
+    initial = _metadata_import(admin, ["iD", "PREFIX"], [external_id, "007"])
+    group = initial.create()["Metadata"]
+    choice = group.choices.get(name="A")
+    assert (choice.external_id, choice.prefix) == (external_id, "007")
+
+    for headers, values in [([], []), (["ID", "prefix"], [None, " "])]:
+        unchanged = _metadata_import(admin, headers, values)
+        unchanged.create(skip_saving=True)
+        assert not unchanged.to_be_updated
+        unchanged.create()
+        choice.refresh_from_db()
+        assert (choice.external_id, choice.prefix) == (external_id, "007")
+
+    changed = _metadata_import(admin, ["Prefix"], ["008"])
+    changed.create(skip_saving=True)
+    assert changed.to_be_updated == {"Choice List": ["Metadata"]}
+    choice.refresh_from_db()
+    assert choice.prefix == "007"
+    changed.create()
+    choice.refresh_from_db()
+    assert group.choices.count() == 1
+    assert (choice.external_id, choice.prefix) == (external_id, "008")
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("headers", "error"),
+    [
+        (["choice_list", "ID"], "Incorrect choices spreadsheet. Missing columns."),
+        (["choice_list", "name", "ID", "id"], "Duplicate choices column: id"),
+        (
+            ["choice_list", "name", "label::English (en)"],
+            "Duplicate choices column: label::English (en)",
+        ),
+    ],
+)
+def test_invalid_choices_headers_report_an_error(admin, headers, error):
+    sheet = Workbook().active
+    sheet.append([*headers, "label::English (en)"])
+    sheet.append(["Metadata", "001", "Alpha"])
+    importer = ChoicesImport(sheet, dict(settings.LANGUAGES), admin)
+    importer.process()
+    assert importer.non_form_errors == [error]

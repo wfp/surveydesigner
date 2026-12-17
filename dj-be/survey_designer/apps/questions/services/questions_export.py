@@ -71,6 +71,8 @@ class QuestionsExport:
         "name": "mandatory",
         "label": "mandatory",
         "hint": "optional",
+        "ID": "Optional text. Leave blank to keep the existing ID.",
+        "prefix": "Optional text. Leave blank to keep the existing prefix.",
         "suffix": "optional \n comma separated list of nested suffixes e.g _oth,_YN",
         "suffix1": "optional",
         "suffix2": "optional",
@@ -351,6 +353,7 @@ class QuestionsExport:
         for language in self.languages:
             value, display = language
             columns.append(f"label::{display} ({value})")
+        columns.extend(("ID", "prefix"))
 
         row = 1
 
@@ -361,6 +364,10 @@ class QuestionsExport:
             )
             cell.font = self.bold_font
             self._add_comment_to_column(column, cell)
+            if column.name in ("ID", "prefix"):
+                self.choices_sheet.column_dimensions[
+                    cell.column_letter
+                ].number_format = "@"
 
         choices_queryset = self.get_choices()
         for choice_group in choices_queryset:
@@ -375,6 +382,17 @@ class QuestionsExport:
                 self.choices_sheet.cell(
                     row=row, column=columns["name"].value, value=choice.name
                 )
+
+                for column_name, value in (
+                    ("ID", choice.external_id),
+                    ("prefix", choice.prefix),
+                ):
+                    cell = self.choices_sheet.cell(
+                        row=row, column=columns[column_name].value, value=value
+                    )
+                    # Keep values such as "=ABC" literal when Excel opens the workbook.
+                    cell.data_type = "s"
+                    cell.number_format = "@"
 
                 if self.languages:
                     if "en" in self.language_values:

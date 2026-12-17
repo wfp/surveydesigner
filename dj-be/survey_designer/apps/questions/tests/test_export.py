@@ -61,7 +61,12 @@ def test_choices_order_respects_order_then_id(db, question_with_choices):
     cg = question_with_choices["choice_group"]
     # Force same order, different ids (creation order = id ascending)
     Choice.objects.create(
-        choice_group=cg, name="42A", label="Tie A", order=10, is_active=True
+        choice_group=cg,
+        name="42A",
+        label="Tie A",
+        order=10,
+        external_id="=literal",
+        prefix="007",
     )
     Choice.objects.create(
         choice_group=cg, name="42B", label="Tie B", order=10, is_active=True
@@ -81,6 +86,13 @@ def test_choices_order_respects_order_then_id(db, question_with_choices):
     assert all(en_col in r["labels"] for r in rows)
     assert rows[0]["labels"][en_col] == "Yes"
     assert rows[1]["labels"][en_col] == "No"
+
+    sheet = load_wb(wb_bytes)["choices"]
+    headers = [cell.value for cell in sheet[1]]
+    tie_row = next(row for row in sheet.iter_rows(min_row=2) if row[1].value == "42A")
+    for name, value in [("ID", "=literal"), ("prefix", "007")]:
+        cell = tie_row[headers.index(name)]
+        assert (cell.value, cell.data_type, cell.number_format) == (value, "s", "@")
 
 
 def test_export_includes_only_active_choices_and_in_correct_order(
