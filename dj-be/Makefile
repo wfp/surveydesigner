@@ -41,6 +41,11 @@ endif
 	$(PYTHON) manage.py init_frontend_content
 	$(PYTHON) manage.py update_group_permissions
 	$(PYTHON) manage.py normalise_ordering
+# Optional: lastrelease.json exists only in images built from a tag with a
+# published GitHub release (BUILD pipeline). Without it, nothing runs.
+ifneq ($(wildcard lastrelease.json),)
+	$(PYTHON) manage.py load_release --path lastrelease.json
+endif
 
 makemigrations:
 	$(PYTHON) manage.py makemigrations
@@ -58,7 +63,8 @@ healthcheck:
 	$(PYTHON) manage.py health_check
 
 worker:
-	$(PYTHON) manage.py rqworker --pid /tmp/generic-worker.pid generic & \
+	$(PYTHON) manage.py reconcile_notifications
+	$(PYTHON) manage.py rqworker --with-scheduler --pid /tmp/generic-worker.pid generic & \
 	$(PYTHON) manage.py rqworker --pid /tmp/generate-doc-worker.pid generate-doc & \
 	$(PYTHON) manage.py rqworker --pid /tmp/email-worker.pid send-email
 
