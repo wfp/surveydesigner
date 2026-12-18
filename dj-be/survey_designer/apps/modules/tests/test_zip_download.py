@@ -10,6 +10,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import override_settings
 from django.urls import reverse
 from modules.factories import ModuleFactory, SubmoduleFactory
+from openpyxl import load_workbook
 from organization.models import Organization
 from questions.const import QuestionType
 from questions.factories import RootQuestionFactory
@@ -161,3 +162,37 @@ class GenerateXLSZipTestCase(APITestCase):
             # verify existing content
             csv_content = z.read(expected_filename)
             self.assertEqual(csv_content, b"name,label\n1,One\n2,Two")
+
+    def test_reuploaded_choice_file_preserves_its_name_in_xlsx_and_zip(self):
+        replacement = b"name,label\n1,Updated one\n2,Updated two\n"
+        self.choice_file.csv_file = SimpleUploadedFile(
+            "choices.csv", replacement, content_type="text/csv"
+        )
+        self.choice_file.full_clean()
+        self.choice_file.save()
+
+        response = self.client.post(
+            self.url,
+            {
+                "name": "Reuploaded file survey",
+                "submodules": [self.submodule.id],
+                "sub_questions": [],
+                "submodules_order": [self.submodule.id],
+                "languages": [],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
+        with zipfile.ZipFile(BytesIO(response.content)) as archive:
+            self.assertEqual(set(archive.namelist()), {"survey.xlsx", "choices.csv"})
+            self.assertEqual(archive.read("choices.csv"), replacement)
+            workbook = load_workbook(BytesIO(archive.read("survey.xlsx")))
+            rows = list(workbook["survey"].values)
+            columns = {name: index for index, name in enumerate(rows[0])}
+            external_question = next(
+                row for row in rows[1:] if row[columns["name"]] == "q2"
+            )
+            self.assertEqual(
+                external_question[columns["type"]], "select_one_from_file choices.csv"
+            )

@@ -225,6 +225,49 @@ def test_xml_conversion(
         assert "'disabled' column header" not in warning
 
 
+def test_aggregate_question_exports_as_calculate_and_keeps_calculation(
+    submodule_1, root_question_1
+):
+    root_question_1.type = QuestionType.AGGREGATE
+    root_question_1.calculation = "sum(${TestQuestionSub1})"
+    root_question_1.save()
+
+    # Subquestions can get their type from a root question when they have no
+    # suffix, and must use the same XLSForm compatibility mapping.
+    aggregate_sub_question = SubQuestion(root_question=root_question_1)
+    assert aggregate_sub_question.get_xls_type() == QuestionType.CALCULATE
+    assert (
+        RootQuestion(type=QuestionType.INTEGER).get_xls_type() == QuestionType.INTEGER
+    )
+    assert (
+        RootQuestion(type=QuestionType.CALCULATE).get_xls_type()
+        == QuestionType.CALCULATE
+    )
+
+    xls_form = XLSForm(
+        name="test_name",
+        submodule_ids=[submodule_1.id],
+        sub_question_ids=[],
+        submodules_order=[submodule_1.id],
+        languages=["en"],
+    )
+    xlsx_bytes = xls_form.generate()
+    workbook = load_workbook(io.BytesIO(xlsx_bytes), data_only=True)
+    survey_sheet = workbook["survey"]
+    headers = [cell.value for cell in survey_sheet[1]]
+    rows = {
+        row[headers.index("name")]: dict(zip(headers, row))
+        for row in survey_sheet.iter_rows(min_row=2, values_only=True)
+    }
+
+    assert rows[root_question_1.name]["type"] == QuestionType.CALCULATE
+    assert rows[root_question_1.name]["calculation"] == "sum(${TestQuestionSub1})"
+
+    xml_conversion = XMLConversion(io.BytesIO(xlsx_bytes))
+    assert xml_conversion.run()
+    assert xml_conversion.errors == []
+
+
 def test_doc_conversion(
     submodule_1,
     sub_question_1,

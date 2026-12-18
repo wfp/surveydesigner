@@ -108,6 +108,7 @@ LOCAL_APPS = [
     "survey_designer.apps.surveys",
     "survey_designer.apps.organization",
     "survey_designer.apps.frontend_content",
+    "survey_designer.apps.notifications",
 ]
 
 INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
@@ -316,6 +317,7 @@ REST_FRAMEWORK = {
         "rest_framework.authentication.TokenAuthentication",
         # "oidc_auth.authentication.BearerTokenAuthentication",
     ),
+    "DEFAULT_CONTENT_NEGOTIATION_CLASS": "core.negotiation.SuperuserBrowsableAPINegotiation",
     # "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.LimitOffsetPagination",
     # "PAGE_SIZE": 50,
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",

@@ -665,6 +665,12 @@ class RootQuestionAdmin(
         """Hide model from Admin index"""
         return {}
 
+    def lookup_allowed(self, lookup, value, request=None):
+        # The submodule admin links its question count to this filtered list.
+        if lookup == "submodule__pk":
+            return True
+        return super().lookup_allowed(lookup, value, request)
+
     def get_queryset(self, request):
         queryset = super().get_queryset(request)
         return queryset.annotate(
@@ -1115,6 +1121,11 @@ class BaseQuestionAdmin(
     @admin.display(description="Constraint")
     def constraint_display(self, obj):
         return obj.constraint
+
+    def lookup_allowed(self, lookup, value, request=None):
+        if lookup == QuestionIndicatorFilter.parameter_name:
+            return True
+        return super().lookup_allowed(lookup, value, request)
 
     @admin.display(description="Organizations")
     def organizations_display(self, obj):
