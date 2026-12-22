@@ -1,6 +1,7 @@
 // Shows, under each calculation box, which CSV files the question's pulldata()
 // calls need and whether they are attached. The server runs the same checks
-// as saving; this only shows them while the admin types.
+// as saving; this only shows them while the admin types. It also hides the
+// Pull data files field until the question calls pulldata().
 (function () {
   "use strict";
 
@@ -23,6 +24,8 @@
     unchecked: "attached",
   };
   const DELAY_MS = 300;
+  // A call, so a field such as ${pulldata_done} doesn't count.
+  const PULLDATA_CALL = /\bpulldata\s*\(/;
 
   const timers = new WeakMap();
   const latestRequest = new WeakMap();
@@ -228,15 +231,27 @@
       select.selectedOptions.length > 0 ||
       EXPRESSION_FIELDS.some((field) => {
         const element = input(prefix, field);
-        return element && element.value.includes("pulldata");
+        return element && PULLDATA_CALL.test(element.value);
       })
     );
   }
 
+  // Show the field only to questions that call pulldata(). Attached files and
+  // errors keep it visible, so they can still be seen and removed.
+  function toggleFilesRow(select) {
+    const row = select && select.closest(".form-row");
+    if (row) {
+      const needed = usesPulldata(select) || row.querySelector(".errorlist li");
+      row.style.display = needed ? "" : "none";
+    }
+  }
+
   ["input", "tribute-replaced"].forEach((type) =>
-    document.addEventListener(type, (event) =>
-      schedule(filesSelectFor(event.target)),
-    ),
+    document.addEventListener(type, (event) => {
+      const select = filesSelectFor(event.target);
+      toggleFilesRow(select);
+      schedule(select);
+    }),
   );
   document.addEventListener("change", (event) => {
     if (event.target.matches && event.target.matches(FILES_SELECTOR)) {
@@ -256,7 +271,9 @@
   );
 
   function showInitialStatus() {
+    // Includes the empty "Add another" template, so new inlines start hidden.
     document.querySelectorAll(FILES_SELECTOR).forEach((select) => {
+      toggleFilesRow(select);
       if (usesPulldata(select)) {
         refresh(select);
       }
