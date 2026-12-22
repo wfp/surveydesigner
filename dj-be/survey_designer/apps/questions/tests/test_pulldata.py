@@ -92,10 +92,10 @@ def test_parser_finds_nested_calls_and_ignores_pulldata_inside_text():
     assert analysis.pulldata_calls == (("h", "c", "d", None), ("g", "a", "b", None))
 
 
-def test_parser_marks_arguments_that_are_not_single_literals():
+def test_parser_distinguishes_expressions_from_numeric_literals():
     analysis = analyse_expression("pulldata(${file}, concat('a', 'b'), 'c', 1)")
 
-    assert analysis.pulldata_calls == ((None, None, "c", None),)
+    assert analysis.pulldata_calls == ((None, None, "c", 1.0),)
 
 
 def test_parser_handles_an_unfinished_pulldata_call():
@@ -148,15 +148,82 @@ def test_literal_return_and_lookup_columns_are_checked_case_sensitively(
     )
 
 
-def test_dynamic_column_expressions_are_not_rejected_without_metadata():
-    assert (
-        validate_pulldata_files(
-            OWNER,
-            {"calculation": "pulldata('growth', ${return_col}, ${key_col}, ${x})"},
-            [_AttachedFile("growth.csv", ["key", "display"])],
-        )
-        == []
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        "",
+        "'growth'",
+        "'growth', 'display'",
+        "'growth', 'display', 'id'",
+        "'growth', 'display', 'id', ${x}, 1",
+    ],
+)
+def test_pulldata_requires_exactly_four_arguments(arguments):
+    issues = _check(f"pulldata({arguments})", "growth.csv")
+
+    assert _codes(issues) == ["PULLDATA_ARGUMENT_COUNT"]
+    assert "exactly 4 arguments" in issues[0].message
+
+
+def test_invalid_call_does_not_hide_other_file_requirements():
+    calculation = "if(${x}, pulldata('broken'), pulldata('growth', 'a', 'id', ${x}))"
+
+    issues = _check(calculation, "broken.csv")
+
+    assert _codes(issues) == ["PULLDATA_ARGUMENT_COUNT", "PULLDATA_FILE_MISSING"]
+    assert "growth.csv" in issues[1].message
+
+
+@pytest.mark.parametrize(
+    "columns",
+    [
+        "'id', 'id'",
+        "'Admin', 'admin'",
+        "'', 'id'",
+        "'display', '  '",
+        "1, 'id'",
+        "'display', ${key_col}",
+        "${return_col}, ${key_col}",
+    ],
+)
+def test_columns_must_be_distinct_quoted_names(columns):
+    issues = _check(f"pulldata('growth', {columns}, ${{x}})", "growth.csv")
+
+    assert _codes(issues) == ["PULLDATA_COLUMNS_INVALID"]
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["0", "-1.5", "((42))", "''", "'abc'", '"a,b"', "'${x}'", "true()", "false()"],
+)
+def test_pulldata_rejects_hardcoded_lookup_values(value):
+    issues = _check(f"pulldata('growth', 'display', 'id', {value})", "growth.csv")
+
+    assert _codes(issues) == ["PULLDATA_VALUE_INVALID"]
+    assert "fourth argument" in issues[0].message
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["${x}", "(${x})", "1 + ${x}", "concat('a,b', ${x})", "today()", "../x"],
+)
+def test_pulldata_accepts_references_and_expressions(value):
+    assert _check(f"pulldata('growth', 'display', 'id', {value})", "growth.csv") == []
+
+
+def test_nested_argument_error_is_shown_on_the_same_field_in_live_status_and_save():
+    relevant = (
+        "pulldata('growth', 'display', 'id', pulldata('other', 'a', 'b', 0)) = 'yes'"
     )
+    files = ["growth.csv", "other.csv"]
+    issues = _check("", *files, relevant=relevant)
+    status = pulldata_file_status({"relevant": relevant}, files)
+
+    assert _codes(issues) == ["PULLDATA_VALUE_INVALID"]
+    assert issues[0].field == "relevant"
+    assert len(status["problems"]) == 1
+    assert "Field 'relevant'" in status["problems"][0]
+    assert "fourth argument" in status["problems"][0]
 
 
 def test_missing_file_does_not_cascade_into_column_errors():
@@ -603,7 +670,7 @@ def test_duplicate_selected_assets_are_rejected_without_storage_reads():
     second = _AttachedFile("growth.csv", ["id", "display"])
     issues = validate_pulldata_files(
         OWNER,
-        {"calculation": "pulldata('growth', 'display', 'id', 1)"},
+        {"calculation": "pulldata('growth', 'display', 'id', position())"},
         [first, second],
     )
 
@@ -613,7 +680,7 @@ def test_duplicate_selected_assets_are_rejected_without_storage_reads():
 
 def test_status_reports_duplicate_selected_assets_as_ambiguous():
     status = pulldata_file_status(
-        {"calculation": "pulldata('growth', 'display', 'id', 1)"},
+        {"calculation": "pulldata('growth', 'display', 'id', position())"},
         [_AttachedFile("growth.csv", ["id", "display"])] * 2,
     )
 
@@ -696,10 +763,28 @@ def test_admin_duplicate_popup_reuses_existing_asset_without_resending_file(
 # Saving questions
 
 
+def test_root_question_rejects_single_argument_with_matching_file(
+    logged_admin_client, root_question_1, media_root
+):
+    pulldata_file = PulldataFile.objects.create(file=_upload())
+    response = _post_root_question(
+        logged_admin_client,
+        root_question_1,
+        calculation="pulldata('wfl_0_2_girls')",
+        pulldata_files=[str(pulldata_file.pk)],
+    )
+
+    assert response.status_code == 200
+    assert "exactly 4 arguments" in _form_errors(response)["calculation"][0]
+    root_question_1.refresh_from_db()
+    assert root_question_1.calculation == ""
+    assert not root_question_1.pulldata_files.exists()
+
+
 def test_root_question_without_its_file_cannot_be_saved(
     logged_admin_client, root_question_1
 ):
-    calculation = "pulldata('wfl_0_2_girls', 'minZScore', 'Length', 45)"
+    calculation = "pulldata('wfl_0_2_girls', 'minZScore', 'Length', position())"
 
     response = _post_root_question(
         logged_admin_client, root_question_1, calculation=calculation
@@ -721,7 +806,7 @@ def test_root_question_saves_with_its_file_attached(
     logged_admin_client, root_question_1, media_root
 ):
     pulldata_file = PulldataFile.objects.create(file=_upload())
-    calculation = "pulldata('wfl_0_2_girls', 'minZScore', 'Length', 45)"
+    calculation = "pulldata('wfl_0_2_girls', 'minZScore', 'Length', position())"
 
     response = _post_root_question(
         logged_admin_client,
@@ -946,9 +1031,25 @@ def _sub_question_form(sub_question, **data):
     )
 
 
+def test_sub_question_rejects_hardcoded_lookup_with_matching_file(
+    sub_question_1, media_root
+):
+    pulldata_file = PulldataFile.objects.create(file=_upload())
+    form = _sub_question_form(
+        sub_question_1,
+        calculation="pulldata('wfl_0_2_girls', 'minZScore', 'Length', 45)",
+        pulldata_files=[pulldata_file.pk],
+    )
+
+    assert not form.is_valid()
+    assert "fourth argument" in form.errors["calculation"][0]
+    marked = form.fields["calculation"].widget.attrs["data-pulldata-server-errors"]
+    assert json.loads(marked) == form.errors["calculation"]
+
+
 def test_sub_question_without_its_file_cannot_be_saved(sub_question_1):
     form = _sub_question_form(
-        sub_question_1, calculation="pulldata('growth', 'a', 'id', 1)"
+        sub_question_1, calculation="pulldata('growth', 'a', 'id', position())"
     )
 
     assert form.is_valid() is False
@@ -966,7 +1067,7 @@ def test_live_pulldata_errors_are_marked_without_marking_other_form_errors(
     )
     form = _sub_question_form(
         sub_question_1,
-        calculation="pulldata('growth', 'missing', 'id', 1)",
+        calculation="pulldata('growth', 'missing', 'id', position())",
         label="",
         pulldata_files=[pulldata_file.pk],
     )
@@ -1092,8 +1193,8 @@ def test_status_endpoint_checks_the_form_values(logged_admin_client, media_root)
     response = logged_admin_client.get(
         reverse("pulldata-status"),
         {
-            "calculation": "pulldata('wfl_0_2_girls', 'a', 'id', 1)",
-            "relevant": "pulldata('growth', 'a', 'id', 1) = 1",
+            "calculation": "pulldata('wfl_0_2_girls', 'a', 'id', position())",
+            "relevant": "pulldata('growth', 'a', 'id', position()) = 1",
             "files": [str(pulldata_file.pk), "not-an-id"],
         },
     )

@@ -259,7 +259,7 @@ def _pulldata_source(
     return PulldataFileSource(
         owner={"model": "RootQuestion", "id": 7, "name": owner_name},
         values={
-            "calculation": f"pulldata('{source_stem or filename[:-4]}', 'display', 'id', 1)"
+            "calculation": f"pulldata('{source_stem or filename[:-4]}', 'display', 'id', position())"
         },
         attached_files=(attached,),
     )
@@ -271,6 +271,21 @@ def test_pulldata_resolver_accepts_lookup_columns_without_choice_semantics():
     assert resolve_pulldata_files([_pulldata_source(content)]) == {
         "growth.csv": content
     }
+
+
+def test_pulldata_resolver_rejects_case_insensitive_column_collision():
+    source = _pulldata_source(b"Admin,admin\n1,Apple\n")
+    source = PulldataFileSource(
+        owner=source.owner,
+        values={"calculation": "pulldata('growth', 'Admin', 'admin', ${x})"},
+        attached_files=source.attached_files,
+    )
+
+    with pytest.raises(ArtifactInputError) as error:
+        resolve_pulldata_files([source])
+
+    assert error.value.issue.code == "PULLDATA_COLUMNS_INVALID"
+    assert error.value.issue.field == "calculation"
 
 
 def test_pulldata_resolver_rejects_different_content_under_one_filename():
@@ -294,7 +309,7 @@ def test_pulldata_resolver_reports_missing_storage_as_structured_input_error():
     attached.pk = 901
     source = PulldataFileSource(
         owner={"model": "RootQuestion", "id": 9, "name": "missing_lookup"},
-        values={"calculation": "pulldata('missing', 'display', 'id', 1)"},
+        values={"calculation": "pulldata('missing', 'display', 'id', position())"},
         attached_files=(attached,),
     )
 

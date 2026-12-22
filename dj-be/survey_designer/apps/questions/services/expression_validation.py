@@ -227,6 +227,10 @@ class ExpressionPathContext:
     names_by_path: Mapping[tuple[str, ...], str]
 
 
+# None represents a reference or expression rather than a literal value.
+PulldataArgument = str | float | bool | None
+
+
 @dataclass(frozen=True)
 class ExpressionAnalysis:
     references: tuple[ExpressionReference, ...] = ()
@@ -238,9 +242,7 @@ class ExpressionAnalysis:
     constant: Any = None
     # Reads the owner's own value through ".".
     reads_context: bool = False
-    # One tuple per pulldata() call: each argument's text when it is a single
-    # quoted literal, otherwise None.
-    pulldata_calls: tuple[tuple[str | None, ...], ...] = ()
+    pulldata_calls: tuple[tuple[PulldataArgument, ...], ...] = ()
 
     @property
     def valid(self) -> bool:
@@ -451,7 +453,7 @@ class _Parser:
         self.raw_paths: list[ExpressionPath] = []
         self.predicate_depth = 0
         self.reads_context = False
-        self.pulldata_calls: list[tuple[str | None, ...]] = []
+        self.pulldata_calls: list[tuple[PulldataArgument, ...]] = []
 
     @property
     def token(self) -> _Token:
@@ -665,27 +667,21 @@ class _Parser:
             return self.function_call()
         raise self.error("a value, reference, or function")
 
-    def literal_argument(self) -> str | None:
-        """The current argument's text when it is a single quoted literal."""
-
-        token = self.token
-        following = self.tokens[self.index + 1] if token.kind != "end" else token
-        if token.kind == "literal" and following.kind in (",", ")"):
-            return token.value[1:-1]
-        return None
-
     def function_call(self) -> str:
         function = self.advance()
         self.expect("(")
         self.functions.append(function.value)
-        arguments: list[str | None] = []
+        arguments = []
         if self.token.kind != ")":
-            arguments.append(self.literal_argument())
-            self.expr()
-            while self.token.kind == ",":
-                self.advance()
-                arguments.append(self.literal_argument())
+            while True:
+                start = self.index
                 self.expr()
+                if function.value == "pulldata":
+                    tokens = self.tokens[start : self.index]
+                    arguments.append(_constant(tokens, pulldata_argument=True))
+                if self.token.kind != ",":
+                    break
+                self.advance()
         self.functions.pop()
         self.expect(")")
         if function.value == "pulldata":
@@ -693,7 +689,9 @@ class _Parser:
         return _FUNCTION_RESULT_TYPES.get(function.value, "any")
 
 
-def _constant(tokens: Sequence[_Token]) -> Any:
+def _constant(
+    tokens: Sequence[_Token], *, pulldata_argument: bool = False
+) -> str | float | bool | None:
     """Return the literal when the expression is a single (signed) value."""
 
     values = [token for token in tokens if token.kind not in ("(", ")", "end")]
@@ -706,8 +704,16 @@ def _constant(tokens: Sequence[_Token]) -> Any:
     if token.kind == "number":
         number = float(token.value)
         return -number if negative else number
-    if token.kind == "literal" and not negative and "${" not in token.value:
-        return token.value[1:-1]
+    if token.kind == "literal" and not negative:
+        # Quoted references expand to constant paths, not lookup values.
+        if pulldata_argument or "${" not in token.value:
+            return token.value[1:-1]
+    if (
+        pulldata_argument
+        and token.kind == "function"
+        and token.value in ("true", "false")
+    ):
+        return token.value == "true"
     return None
 
 
@@ -1141,6 +1147,7 @@ __all__ = [
     "ExpressionPathContext",
     "ExpressionReference",
     "NON_NUMERIC_QUESTION_TYPES",
+    "PulldataArgument",
     "QUESTION_EXPRESSION_FIELDS",
     "REPEAT_EXPRESSION_FIELDS",
     "SURVEY_EXPRESSION_COLUMNS",
