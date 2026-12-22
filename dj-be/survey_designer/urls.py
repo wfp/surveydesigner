@@ -28,6 +28,7 @@ api_urlpatterns = [
     path("", include("organization.urls")),
     path("", include("frontend_content.urls")),
     path("", include("notifications.urls")),
+    path("", include("feedback.urls")),
     path(
         "repeat-section-autocomplete/",
         views.RepeatSectionAutocomplete.as_view(),

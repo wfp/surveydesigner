@@ -1,9 +1,14 @@
 import React, { memo } from "react";
+import { useTranslation } from "react-i18next";
 import { Empty, Button, Story, Wrapper } from "@wfp/react";
+import { useAppSelector } from "../../redux/store";
+import Feedback from "../../components/Feedback";
 
 import { RotateIcon } from "./styles";
 
 function NotFound() {
+  const { t } = useTranslation();
+  const isLogged = useAppSelector((state) => state.auth.is_logged);
   return (
     <div>
       <Wrapper pageWidth="lg" spacing="md">
@@ -19,6 +24,7 @@ function NotFound() {
             </h2>
           </Empty>
         </Story>
+        {isLogged && <Feedback page={t("feedback.pages.notFound")} />}
       </Wrapper>
     </div>
   );

@@ -35,7 +35,7 @@ import DocFetcher from "../DocFetcher";
 import { ModulesProvider } from "../../contexts/ModulesContext";
 import { fetchFrontendContent } from "../../redux/actions/frontendContentActions";
 import { useAppDispatch, useAppSelector } from "../../redux/store";
-import { API, renderTooltipMarkdown } from "../../utils";
+import { API, capitalize, renderTooltipMarkdown } from "../../utils";
 import { CheckboxState, PrevNextStepCallback } from "../../types";
 import {
   fetchSavedSurveys,
@@ -445,10 +445,28 @@ function SurveyWizard() {
     ) : (
       tableContent
     );
+  const showingSavedSurveys =
+    step === 0 && !(initialRequest || isCreatingSurvey);
+  const feedbackPage = showingSavedSurveys
+    ? t("feedback.pages.savedSurveys")
+    : t("feedback.stepLabel", {
+        current: step + 1,
+        count: stepsCount,
+        title: steps[step] ? capitalize(steps[step]) : "",
+      });
   return (
     <MainLayout
+      feedbackWidth="lg"
       title={t("surveyWizard.title")}
       subTitle={t("surveyWizard.subTitle")}
+      feedback={{
+        page: feedbackPage,
+        pageKey: showingSavedSurveys ? "saved_surveys" : paths[step],
+        surveyName: surveyForm.name || selectedSurveyToEdit?.name,
+        surveyUuid: selectedSurveyToEdit?.uuid
+          ? String(selectedSurveyToEdit.uuid)
+          : undefined,
+      }}
     >
       <DocFetcher />
       <DeleteSavedSurveyModal

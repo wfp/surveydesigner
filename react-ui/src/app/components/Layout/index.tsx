@@ -7,14 +7,28 @@ import Footer from "../Footer";
 import Notification from "../Notification";
 import { MainLayoutProps } from "./Layout.interface";
 import MaintenanceNotification from "../MaintenanceNotification";
+import Feedback from "../Feedback";
 
 function MainLayout(props: MainLayoutProps) {
-  const { children, title, subTitle } = props;
+  const { children, title, subTitle, feedback, feedbackWidth } = props;
   const { isLoading } = useAppSelector((state) => state.app);
+  const isLogged = useAppSelector((state) => state.auth.is_logged);
   const dispatch = useAppDispatch();
   useEffect(() => {
     document.title = `${title} | WFP Survey Designer`;
   }, [title]);
+
+  const location = feedback ?? { page: title ?? "" };
+  const feedbackControl = isLogged && (
+    <Feedback
+      key={JSON.stringify([
+        location.pageKey,
+        location.page,
+        location.surveyUuid,
+      ])}
+      {...location}
+    />
+  );
 
   return (
     <>
@@ -43,6 +57,13 @@ function MainLayout(props: MainLayoutProps) {
             small={false}
             withOverlay
           />
+        )}
+        {isLogged && feedbackWidth ? (
+          <Wrapper pageWidth={feedbackWidth} className="feedback-frame">
+            {feedbackControl}
+          </Wrapper>
+        ) : (
+          feedbackControl
         )}
         <Notification />
       </Wrapper>

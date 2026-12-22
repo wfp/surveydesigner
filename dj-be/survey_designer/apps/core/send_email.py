@@ -9,9 +9,21 @@ logger = logging.getLogger(__name__)
 
 
 class EmailHelper:
+    # Older queued jobs were serialized before this option existed.
+    fail_silently = True
+
     def __init__(
-        self, template, ctx, subject, to_list, bcc_list=None, replyto_list=None
+        self,
+        template,
+        ctx,
+        subject,
+        to_list,
+        bcc_list=None,
+        replyto_list=None,
+        *,
+        fail_silently=True,
     ):
+        self.fail_silently = fail_silently
         self.template = template
         self.ctx = ctx
         self.subject = subject
@@ -77,3 +89,5 @@ class EmailHelper:
                 message.send()
             except Exception as e:
                 logger.exception("Error sending email: %s", e)
+                if not self.fail_silently:
+                    raise

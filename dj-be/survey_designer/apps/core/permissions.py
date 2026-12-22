@@ -54,6 +54,9 @@ class AdminPermissions:
         "accounts": {
             "User": ("view",),
         },
+        "feedback": {
+            "Feedback": ("view",),
+        },
     }
 
     def get_model_permissions(self, app_label, model_name, actions):

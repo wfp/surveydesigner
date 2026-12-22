@@ -12,6 +12,7 @@ import _ from "lodash";
 import { Cookies } from "react-cookie";
 import Select from "react-select";
 import { AxiosResponse } from "axios";
+import { useTranslation } from "react-i18next";
 import { useAppSelector } from "../../redux/store";
 import MainLayout from "../../components/Layout";
 import SensitiveTextInput from "../../components/SensitiveTextInput";
@@ -27,6 +28,7 @@ import { ApiError } from "../../types";
 import { Notification } from "./APIKeys.interface";
 
 function ApiKeys() {
+  const { t } = useTranslation();
   const baseUrl = "/accounts/api-keys/";
   const auth = useAppSelector((state) => state.auth);
   const [apiSites, setApiSites] = useState<UserAPISite[]>([]);
@@ -386,6 +388,7 @@ function ApiKeys() {
     <MainLayout
       title="Manage API Keys"
       subTitle="Set up and manage your MoDa, Moda-DEV and Kobo api keys."
+      feedback={{ page: t("feedback.pages.apiKeys") }}
     >
       <div style={{ position: "fixed", bottom: 20, right: 20, zIndex: 2 }}>
         {!_.isEmpty(notifications) &&

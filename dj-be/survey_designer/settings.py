@@ -109,6 +109,7 @@ LOCAL_APPS = [
     "survey_designer.apps.organization",
     "survey_designer.apps.frontend_content",
     "survey_designer.apps.notifications",
+    "survey_designer.apps.feedback",
 ]
 
 INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
@@ -480,6 +481,7 @@ UPLOADED_PHOTO_MAX_SIZE = int(environ.get("UPLOADED_PHOTO_MAX_SIZE", "1024"))
 # Email settings
 DEFAULT_FROM_EMAIL = "Survey Designer <global.surveydesigner@wfp.org>"
 SERVER_EMAIL = "SysAdmin Survey Designer <global.surveydesigner@wfp.org>"
+FEEDBACK_EMAIL = environ.get("FEEDBACK_EMAIL", "global.surveydesigner@wfp.org")
 
 if ENV == "prod":
     EMAIL_SUBJECT_PREFIX = "Survey Designer |"
