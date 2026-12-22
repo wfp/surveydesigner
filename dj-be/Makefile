@@ -63,6 +63,12 @@ healthcheck:
 	$(PYTHON) manage.py health_check
 
 worker:
+# Wait (max ~5 min) until the web container has applied all migrations;
+# otherwise reconcile_notifications can hit missing tables during a deploy.
+	@for i in $$(seq 1 60); do \
+		$(PYTHON) manage.py migrate --check >/dev/null 2>&1 && exit 0; \
+		echo "Waiting for migrations ($$i/60)..."; sleep 5; \
+	done; echo "Migrations still pending after 5 min" >&2; exit 1
 	$(PYTHON) manage.py reconcile_notifications
 	$(PYTHON) manage.py rqworker --with-scheduler --pid /tmp/generic-worker.pid generic & \
 	$(PYTHON) manage.py rqworker --pid /tmp/generate-doc-worker.pid generate-doc & \
