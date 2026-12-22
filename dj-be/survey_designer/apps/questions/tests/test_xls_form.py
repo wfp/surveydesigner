@@ -33,7 +33,7 @@ def test_generated_artifact_collects_emitted_root_and_subquestion_pulldata(
     pulldata_file = PulldataFile.objects.create(
         file=SimpleUploadedFile("lookup.csv", content, content_type="text/csv")
     )
-    expression = "pulldata('lookup', 'display', 'id', 1)"
+    expression = "pulldata('lookup', 'display', 'id', position())"
     root_question_1.calculation = expression
     root_question_1.save(update_fields=["calculation"])
     sub_question_1.calculation = expression

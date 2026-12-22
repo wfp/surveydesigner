@@ -12,7 +12,7 @@ from typing import Any
 
 from django.utils.translation import gettext as _
 
-from .expression_validation import analyse_expression
+from .expression_validation import PulldataArgument, analyse_expression
 from .form_validation import ValidationIssue
 from .pulldata_csv import sha256_upload
 
@@ -24,6 +24,9 @@ PULLDATA_FILES_FIELD = "pulldata_files"
 PULLDATA_LIVE_ISSUE_CODES = frozenset(
     (
         "PULLDATA_SOURCE_INVALID",
+        "PULLDATA_ARGUMENT_COUNT",
+        "PULLDATA_COLUMNS_INVALID",
+        "PULLDATA_VALUE_INVALID",
         "PULLDATA_COLUMN_MISSING",
         "PULLDATA_COLUMNS_UNAVAILABLE",
         "PULLDATA_FILE_AMBIGUOUS",
@@ -135,8 +138,8 @@ def pulldata_filename_error(filename: str) -> str | None:
     return None
 
 
-def _source_error(source: str | None) -> str | None:
-    if source is None:
+def _source_error(source: PulldataArgument) -> str | None:
+    if not isinstance(source, str):
         return (
             "has a pulldata() call whose first argument is not a quoted file "
             "name. Write it as pulldata('file_name', ...)."
@@ -173,14 +176,78 @@ class PulldataRequirements:
 
     # Each required file name, with the fields whose calls read it.
     files: dict[str, list[str]] = field(default_factory=dict)
-    # Literal return/lookup columns, grouped by required filename.  Dynamic
-    # expressions are represented by ``None`` in the parser and are omitted.
+    # Literal return/lookup columns, grouped by required filename.
     column_references: dict[str, list[tuple[str, str]]] = field(default_factory=dict)
-    # (field, explanation) for calls whose first argument can't name a file.
-    source_errors: list[tuple[str, str]] = field(default_factory=list)
+    # (field, issue code, explanation) shared by live status and validation.
+    argument_errors: list[tuple[str, str, str]] = field(default_factory=list)
     # False when a call couldn't be read, so ``files`` may be incomplete.
     # Syntax errors themselves are reported by expression validation.
     complete: bool = True
+
+    def add_call(
+        self, field_name: str, arguments: tuple[PulldataArgument, ...]
+    ) -> None:
+        def report(code: str, message: str) -> None:
+            self.argument_errors.append((field_name, code, message))
+
+        if len(arguments) != 4:
+            self.complete = False
+            report(
+                "PULLDATA_ARGUMENT_COUNT",
+                _(
+                    "requires exactly 4 arguments for pulldata(). "
+                    "Use pulldata('file_name', 'pull_from', 'csv_index', value)."
+                ),
+            )
+            return
+
+        source, pull_from, csv_index, value = arguments
+        error = _source_error(source)
+        if error:
+            self.complete = False
+            report("PULLDATA_SOURCE_INVALID", error)
+            return
+
+        filename = f"{source}{PULLDATA_FILE_EXTENSION}"
+        fields = self.files.setdefault(filename, [])
+        if field_name not in fields:
+            fields.append(field_name)
+
+        if (
+            not isinstance(pull_from, str)
+            or not pull_from.strip()
+            or not isinstance(csv_index, str)
+            or not csv_index.strip()
+        ):
+            report(
+                "PULLDATA_COLUMNS_INVALID",
+                _(
+                    "requires quoted, non-empty column names for the second "
+                    "and third arguments of pulldata()."
+                ),
+            )
+        elif pull_from.casefold() == csv_index.casefold():
+            report(
+                "PULLDATA_COLUMNS_INVALID",
+                _(
+                    "requires different return and lookup columns for pulldata(), "
+                    "even when the names differ only in case."
+                ),
+            )
+        else:
+            references = self.column_references.setdefault(filename, [])
+            for column in (pull_from, csv_index):
+                if (field_name, column) not in references:
+                    references.append((field_name, column))
+
+        if value is not None:
+            report(
+                "PULLDATA_VALUE_INVALID",
+                _(
+                    "requires a question reference or expression as the fourth "
+                    "argument of pulldata() instead of a hardcoded value."
+                ),
+            )
 
 
 def pulldata_requirements(values: Mapping[str, str]) -> PulldataRequirements:
@@ -196,20 +263,7 @@ def pulldata_requirements(values: Mapping[str, str]) -> PulldataRequirements:
             requirements.complete = False
             continue
         for arguments in analysis.pulldata_calls:
-            source = arguments[0] if arguments else None
-            error = _source_error(source)
-            if error:
-                requirements.complete = False
-                requirements.source_errors.append((field_name, error))
-                continue
-            filename = f"{source}{PULLDATA_FILE_EXTENSION}"
-            fields = requirements.files.setdefault(filename, [])
-            if field_name not in fields:
-                fields.append(field_name)
-            references = requirements.column_references.setdefault(filename, [])
-            for argument in arguments[1:3]:
-                if argument is not None and (field_name, argument) not in references:
-                    references.append((field_name, argument))
+            requirements.add_call(field_name, arguments)
     return requirements
 
 
@@ -395,7 +449,7 @@ def pulldata_file_status(
     ]
     problems = [
         f"Field '{field_name}' {error}"
-        for field_name, error in requirements.source_errors
+        for field_name, _code, error in requirements.argument_errors
     ]
     problems.extend(
         _ambiguous_file_problem(
@@ -435,12 +489,12 @@ def validate_pulldata_files(
     required = requirements.files
     issues = [
         _issue(
-            "PULLDATA_SOURCE_INVALID",
+            code,
             f"{label} field '{field_name}' {error}",
             owner,
             field_name,
         )
-        for field_name, error in requirements.source_errors
+        for field_name, code, error in requirements.argument_errors
     ]
     # A filename can now identify multiple uploaded assets.  A question must
     # select exactly one of them; never silently choose the first row.
