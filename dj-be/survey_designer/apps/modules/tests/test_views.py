@@ -102,7 +102,7 @@ def build_pulldata_source(file_obj, filename="lookup.csv"):
     return PulldataFileSource(
         owner={"model": "RootQuestion", "id": 17, "name": "lookup_question"},
         values={
-            "calculation": "pulldata('lookup', 'display', 'id', 1)",
+            "calculation": "pulldata('lookup', 'display', 'id', position())",
         },
         attached_files=(attached,),
     )
@@ -1452,7 +1452,6 @@ def test_upload_xls_form_moda_uploads_metadata(
 def test_upload_xls_form_moda_uploads_validated_pulldata_bytes(
     mocker, logged_admin_client, moda_api_key, submodule_1
 ):
-    site = moda_api_key.site
     csv_content = b"id,display\n1,Lookup\n"
     fake_file = FakeFieldFile("lookup.csv", csv_content)
     source = build_pulldata_source(fake_file)
